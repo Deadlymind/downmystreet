@@ -585,7 +585,6 @@ export class Game {
     const seen = this.spare.copy(pilot.p).project(camera);
     const boat = { x: ((seen.x + 1) / 2) * w, y: ((1 - seen.y) / 2) * h, r: Math.min(w * 0.3, h * 0.19) };
     const goals = this.hud.goalBox.offsetHeight + 60;
-    const listEnd = edge + this.hud.goalBox.offsetWidth + 46;
     const room = { left: edge, right: w - edge - 84, top: 92, low: w < 700 ? h - goals + 12 : this.touch ? h - 200 : h - 168 };
     const put = (id, x, y, z, name, up, far) => {
       const v = this.spare.set(x, y, z).project(camera);
@@ -610,19 +609,8 @@ export class Game {
     open.sort((a, b) => a.far - b.far);
     open.forEach(({ one, far }, i) => put(this.targets.indexOf(one), one.find.home.x, one.find.home.y + 2.1, one.find.home.z, i === 0 || loud > 0.05 ? one.name : "", false, far));
     if (this.airLeft < 75 || this.targets.every((one) => one.state !== "waiting")) put(9, this.town.gate.x, Math.min(SEA - 1, pilot.p.y + 9), this.town.gate.z, "Up the chain", true, Math.hypot(chainFar, SEA - pilot.p.y));
-    // Never on top of each other, never on the list in the corner.
-    list.sort((a, b) => a.y - b.y);
-    list.forEach((one, i) => {
-      for (let k = 0; k < i; k++) if (Math.abs(list[k].x - one.x) < 170 && one.y - list[k].y < 46) one.y = list[k].y + 46;
-    });
-    for (let i = list.length - 1; i >= 0; i--) {
-      // They slide up before they would touch the list.
-      const free = list[i].side === "left" ? 0 : clamp((list[i].x - listEnd) / 130, 0, 1);
-      const low = Math.min(room.low, h - goals + (room.low - h + goals) * free);
-      const under = list.slice(i + 1).find((one) => Math.abs(one.x - list[i].x) < 170);
-      list[i].y = Math.min(list[i].y, low, under ? under.y - 46 : low);
-    }
-    this.hud.marksAt(list);
+    // Mara's words and the list stand below this line.
+    this.hud.marksAt(list, this.touch ? h - 24 : room.low + 40, this.time);
     const { holding } = this;
     if (holding && holding.hold > 0) {
       const v = this.spare.copy(holding.find.home).setY(holding.find.home.y + 0.6).project(camera);

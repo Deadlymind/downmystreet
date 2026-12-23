@@ -9,6 +9,7 @@ export class Hud {
     this.airBox = $("air");
     this.deep = $("deep");
     this.goalBox = $("goals");
+    this.thumbs = $("touch");
     this.marks = $("marks");
     this.hold = $("hold");
     this.tipBox = $("tip");
@@ -82,7 +83,12 @@ export class Hud {
     );
   }
   /** Small enamel tags that show the way: [{id, x, y, side, away, angle, text, name, up, strength}] */
-  marksAt(list) {
+  /** Hangs the distance signs on the glass, clear of the list, the round buttons, the line below and each other. */
+  marksAt(list, floor, time) {
+    const slide = 1 - Math.exp(-9 * Math.max(0, time - (this.hung ?? 0)));
+    this.hung = time;
+    const taken = [this.goalBox, this.thumbs].filter((box) => box.offsetWidth).map((box) => ({ left: box.offsetLeft, right: box.offsetLeft + box.offsetWidth, top: box.offsetTop, foot: box.offsetTop + box.offsetHeight }));
+    taken.push({ left: -1e4, right: 1e4, top: floor, foot: 1e4 });
     for (const mark of list) {
       let one = this.markPool.get(mark.id);
       if (!one) {
@@ -94,12 +100,39 @@ export class Hud {
       }
       one.seen = true;
       one.box.style.opacity = mark.strength.toFixed(2);
-      one.box.style.transform = `translate(${mark.x.toFixed(1)}px,${mark.y.toFixed(1)}px) translate(${mark.side === "left" ? "0" : mark.side === "right" ? "-100%" : "-50%"},${mark.away ? "-50%" : "-100%"})`;
       if (one.text.textContent !== mark.text) one.text.textContent = mark.text;
       if (one.name.textContent !== mark.name) one.name.textContent = mark.name;
       one.name.hidden = !mark.name;
       one.tip.style.transform = `rotate(${mark.angle.toFixed(1)}deg)`;
-      one.box.className = `${mark.side}${mark.up ? " up" : ""}`;
+      const look = `${mark.side}${mark.up ? " up" : ""}`;
+      if (one.box.className !== look) one.box.className = look;
+      const size = `${look}|${mark.name}|${mark.text.length}|${innerWidth}`;
+      if (one.size !== size) Object.assign(one, { size, w: one.box.offsetWidth, h: one.box.offsetHeight });
+      mark.one = one;
+      mark.left = mark.x - (mark.side === "left" ? 0 : mark.side === "right" ? one.w : one.w / 2);
+      mark.right = mark.left + one.w;
+      mark.foot = mark.home = mark.away ? mark.y + one.h / 2 : mark.y;
+    }
+    const beside = (a, b) => a.left > b.right + 8 || a.right < b.left - 8;
+    // From the top down every sign makes room below the one above it.
+    const shown = list.filter((mark) => mark.strength > 0.1).sort((a, b) => a.foot - a.one.h - b.foot + b.one.h);
+    shown.forEach((mark, i) => {
+      for (const other of shown.slice(0, i)) if (!beside(mark, other) && mark.foot - mark.one.h < other.foot + 5) mark.foot = other.foot + 5 + mark.one.h;
+    });
+    // Then from the bottom up they climb over whatever is in the way.
+    for (const mark of shown.sort((a, b) => b.foot - a.foot)) {
+      for (let i = 0; i < taken.length; i++) {
+        const box = taken[i];
+        if (beside(mark, box) || mark.foot <= box.top - 5 || mark.foot - mark.one.h >= box.foot + 5) continue;
+        mark.foot = box.top - 5;
+        i = -1;
+      }
+      taken.push({ left: mark.left, right: mark.right, top: mark.foot - mark.one.h, foot: mark.foot });
+    }
+    // They slide to the new place instead of jumping.
+    for (const { one, left, foot, home } of list) {
+      one.lift = one.lift === undefined ? foot - home : one.lift + (foot - home - one.lift) * slide;
+      one.box.style.transform = `translate(${left.toFixed(1)}px,${(home + one.lift - one.h).toFixed(1)}px)`;
     }
     for (const one of this.markPool.values()) {
       if (!one.seen) one.box.style.opacity = 0;

@@ -43,7 +43,7 @@ export async function postcard(canvas, { street, town, line }) {
   pen.fillText(greet, x + 6, y - 28);
   pen.textAlign = "right";
   pen.font = `600 44px ${face}`;
-  pen.fillText([town, line].filter(Boolean).join(", "), w - rim - 48, rim + 74);
+  pen.fillText([town === street ? "" : town, line].filter(Boolean).join(", "), w - rim - 48, rim + 74);
   // The map's makers ask to be named wherever a picture of it goes.
   pen.shadowBlur = 0;
   pen.fillStyle = "#5b584c";

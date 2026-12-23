@@ -286,6 +286,8 @@ export class Jellies {
         float t=uTime*(.9+fract(shape.w*7.)*.5)+shape.w*40.; float beat=sin(t); float y=position.y;
         if(y>-.08){ p.xz*=1.+beat*.13*(1.-y*1.6); p.y*=1.-beat*.10; } else { p.x+=sin(t*.5+y*2.2)*.16*-y*shape.x; p.z+=cos(t*.43+y*1.9)*.16*-y*shape.x; p.xz*=1.+beat*.10*exp(y*1.5); }
         p.y+=beat*.10+sin(uTime*.13+shape.w*30.)*1.1; p.x+=sin(uTime*.09+shape.w*50.)*1.5; float k=floor(shape.w*4.); vColor*=k<1.?vec3(1.5,.62,.50):k<2.?vec3(.55,1.05,1.35):k<3.?vec3(1.35,1.1,.8):vec3(1.2,.55,1.1);
+        // One that drifts into the lens shrinks away instead of filling the picture.
+        vec3 d=cameraPosition-place.xyz; d.y=max(0.,max(d.y-.5*shape.x,-d.y-2.5*shape.x)); p*=smoothstep(1.2+.5*shape.x,3.2+.9*shape.x,length(d));
       }`,
     });
     const base = s.geometry();
