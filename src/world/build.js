@@ -62,7 +62,109 @@ function slab(mesh, house, y, kind, more) {
   for (let i = 0; i < triangles.length; i += 3) mesh.triangle(first + triangles[i], first + triangles[i + 2], first + triangles[i + 1]);
 }
 
-function raise(mesh, house) {
+/** Whether the box around a house leaves corners that are not house at all, so that a roof over the box would hang in the air there. */
+function angled({ box, ring }) {
+  const { x, z, ux, uz, hw, hl } = box;
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (distanceTo(ring, x + ux * a * hl - uz * b * hw, z + uz * a * hl + ux * b * hw) > 1.2) return true;
+  return false;
+}
+
+/** The part of an outline on the good side of a line: p * a + q * b + r >= 0. */
+function clip(ring, [p, q, r]) {
+  const out = [];
+  for (let i = 0, n = ring.length; i < n; i += 2) {
+    const j = (i + 2) % n;
+    const from = p * ring[i] + q * ring[i + 1] + r;
+    const to = p * ring[j] + q * ring[j + 1] + r;
+    if (from >= 0) out.push(ring[i], ring[i + 1]);
+    if (from >= 0 !== to >= 0) {
+      const t = from / (from - to);
+      out.push(ring[i] + (ring[j] - ring[i]) * t, ring[i + 1] + (ring[j + 1] - ring[i + 1]) * t);
+    }
+  }
+  return out;
+}
+
+/** A pitched roof cut to the outline of the house, and the walls that reach up to it. */
+function fitted(mesh, house, plain) {
+  const { box, ring, slope, eaves, seed, decay, floor } = house;
+  const { x, z, ux, uz, hw, hl } = box;
+  const over = 0.34;
+  const hip = house.roof === "hip";
+  const ridge = hl - hw;
+  // From here on a runs along the ridge and b across it.
+  const flat = [];
+  for (let i = 0; i < ring.length; i += 2) flat.push((ring[i] - x) * ux + (ring[i + 1] - z) * uz, (ring[i + 1] - z) * ux - (ring[i] - x) * uz);
+  const n = flat.length;
+  const outward = (i) => {
+    const j = (i + 2) % n;
+    const long = Math.hypot(flat[j] - flat[i], flat[j + 1] - flat[i + 1]) || 1;
+    return [(flat[j + 1] - flat[i + 1]) / long, -(flat[j] - flat[i]) / long];
+  };
+  const wide = [];
+  for (let i = 0; i < n; i += 2) {
+    const [ax, ay] = outward((i + n - 2) % n);
+    const [bx, by] = outward(i);
+    const k = over / Math.max(0.45, 1 + ax * bx + ay * by);
+    wide.push(flat[i] + (ax + bx) * k, flat[i + 1] + (ay + by) * k);
+  }
+  const lean = Math.hypot(1, slope);
+  const info = [Math.floor(seed * 1024) + hash(seed * 77.7) * 0.999, KIND.tiles, hl * 2, (hw + over) * lean];
+  const faces = hip
+    ? [
+        [0, 1, [0, 1, 0], [-1, 1, ridge], [1, 1, ridge]],
+        [0, -1, [0, -1, 0], [-1, -1, ridge], [1, -1, ridge]],
+        [1, 0, [1, -1, -ridge], [1, 1, -ridge]],
+        [-1, 0, [-1, -1, -ridge], [-1, 1, -ridge]],
+      ]
+    : [[0, 1, [0, 1, 0]], [0, -1, [0, -1, 0]]];
+  for (const [oa, ob, ...lines] of faces) {
+    let part = wide;
+    for (const line of lines) if (part.length > 4) part = clip(part, line);
+    if (part.length < 6) continue;
+    const first = mesh.count;
+    for (let i = 0; i < part.length; i += 2) {
+      const [a, b] = [part[i], part[i + 1]];
+      const inward = oa ? hl - a * oa : hw - b * ob;
+      mesh.corner(x + ux * a - uz * b, eaves + inward * slope, z + uz * a + ux * b, ((ux * oa - uz * ob) * slope) / lean, 1 / lean, ((uz * oa + ux * ob) * slope) / lean, oa ? b + hw : a + hl, (inward + over) * lean, info, plain);
+    }
+    const triangles = earcut(part, null, 2);
+    for (let i = 0; i < triangles.length; i += 3) mesh.triangle(first + triangles[i], first + triangles[i + 2], first + triangles[i + 1]);
+  }
+  const bends = hip ? [[0, 1, 0], [-1, 1, ridge], [1, 1, ridge], [-1, -1, ridge], [1, -1, ridge]] : [[0, 1, 0]];
+  const rise = (a, b) => Math.max(0, Math.min(hw - Math.abs(b), hip ? hl - Math.abs(a) : 99) * slope);
+  const top = eaves + hw * slope;
+  for (let i = 0; i < n; i += 2) {
+    const j = (i + 2) % n;
+    const [a0, b0, a1, b1] = [flat[i], flat[i + 1], flat[j], flat[j + 1]];
+    const long = Math.hypot(a1 - a0, b1 - b0);
+    if (long < 0.05) continue;
+    const at = [0, 1];
+    for (const [p, q, r] of bends) {
+      const from = p * a0 + q * b0 + r;
+      const to = p * a1 + q * b1 + r;
+      if (from > 0 !== to > 0) at.push(from / (from - to));
+    }
+    at.sort((one, two) => one - two);
+    if (at.every((t) => rise(a0 + (a1 - a0) * t, b0 + (b1 - b0) * t) < 0.06)) continue;
+    const [nx, nz] = [(ring[j + 1] - ring[i + 1]) / long, -(ring[j] - ring[i]) / long];
+    // A real gable gets its small window, a wall that only reaches up to the roof has none.
+    const gable = !hip && long > 4.5 && Math.abs(b0 + b1) < 1.2;
+    const w = [Math.floor(seed * 1024) + 0.5, KIND.wall, gable ? long : 1, floor];
+    const more = [NEVER, decay, top, 16 + (house.home ? 2 : 0)];
+    at.forEach((t, k) => {
+      const [px, pz] = [ring[i] + (ring[j] - ring[i]) * t, ring[i + 1] + (ring[j + 1] - ring[i + 1]) * t];
+      const high = eaves + rise(a0 + (a1 - a0) * t, b0 + (b1 - b0) * t);
+      const e = mesh.corner(px, eaves, pz, nx, 0, nz, long * t, eaves, w, more);
+      mesh.corner(px, high, pz, nx, 0, nz, long * t, high, w, more);
+      if (!k) return;
+      mesh.triangle(e - 2, e + 1, e);
+      mesh.triangle(e - 2, e - 1, e + 1);
+    });
+  }
+}
+
+function raise(mesh, house, gate) {
   const { seed, floor, decay } = house;
   const foot = house.base > 0.5 ? house.base : -1.6;
   const top = house.eaves + ((house.roof === "flat" && house.area > 60) || (house.holy && house.roof !== "spire" && !house.halls?.[0].whole) ? 0.55 : 0);
@@ -85,10 +187,13 @@ function raise(mesh, house) {
       const info = [hash(seed * 31.7 + along * 0.017) * 0.999, KIND.wall, wide, floor];
       // The seed of the house itself travels in the whole part, so all its walls share one colour.
       info[0] += Math.floor(seed * 1024);
-      const a = mesh.corner(ax, foot, az, nx, 0, nz, 0, foot, info, more);
-      mesh.corner(bx, foot, bz, nx, 0, nz, wide, foot, info, more);
-      mesh.corner(bx, top, bz, nx, 0, nz, wide, top, info, more);
-      mesh.corner(ax, top, az, nx, 0, nz, 0, top, info, more);
+      // The wall where the chain comes down always has a front door.
+      const front = house.home && !house.holy && gate && Math.abs((gate.wx - ax) * nx + (gate.wz - az) * nz) < 0.05 && Math.hypot(gate.wx - (ax + bx) / 2, gate.wz - (az + bz) / 2) < wide / 2;
+      const tell = front ? [more[0], more[1], more[2], more[3] + 4] : more;
+      const a = mesh.corner(ax, foot, az, nx, 0, nz, 0, foot, info, tell);
+      mesh.corner(bx, foot, bz, nx, 0, nz, wide, foot, info, tell);
+      mesh.corner(bx, top, bz, nx, 0, nz, wide, top, info, tell);
+      mesh.corner(ax, top, az, nx, 0, nz, 0, top, info, tell);
       mesh.triangle(a, a + 2, a + 1);
       mesh.triangle(a, a + 3, a + 2);
       along += wide;
@@ -102,6 +207,8 @@ function raise(mesh, house) {
       slab(mesh, house, whole, KIND.flat, [whole, decay, house.eaves, 0]);
       // Scraps of the next floors still hang on.
       for (let y = whole + floor, k = 0; y < house.height - 0.5 && k < 3; y += floor, k++) slab(mesh, house, y, KIND.flat, [y, 0.62 + k * 0.13, house.eaves, 4]);
+      // The roof it had before.
+      slab(mesh, house, house.eaves, KIND.flat, [house.ruin, decay, house.eaves, 64]);
     } else slab(mesh, house, house.eaves, KIND.flat, plain);
     if (house.base > 0.5) slab(mesh, house, house.base, KIND.flat, plain);
     return;
@@ -124,6 +231,7 @@ function raise(mesh, house) {
   const info = [Math.floor(seed * 1024) + hash(seed * 77.7) * 0.999, KIND.tiles, hl * 2, long];
   const at = (a, b) => [x + ux * a + vx * b, z + uz * a + vz * b];
   slab(mesh, house, eaves - 0.12, KIND.flat, [eaves, 0.1, eaves, 8]);
+  if (angled(house)) return fitted(mesh, house, plain);
   for (const s of [1, -1]) {
     const n = [vx * s * side, ny, vz * s * side];
     const [ax, az] = at(-hl, hw * s);
@@ -328,7 +436,7 @@ export function buildWorld(town) {
     }
     return chunk;
   };
-  for (const house of town.buildings) raise(chunkAt(house.x, house.z).houses, house);
+  for (const house of town.buildings) raise(chunkAt(house.x, house.z).houses, house, town.gate.roof ? null : town.gate);
 
   // Streets: all pavements first, the roadways above them, so crossings stay clean.
   const streets = new Mesh();
@@ -343,8 +451,18 @@ export function buildWorld(town) {
     }
   });
 
+  // A few flagstones from your front door to the street.
+  const { gate } = town;
+  let walk = 0;
+  if (!gate.roof) {
+    const [x, z] = [(d) => gate.wx + gate.nx * d, (d) => gate.wz + gate.nz * d];
+    for (walk = 1; walk < 13 && !town.pavedAt(x(walk), z(walk), -0.4) && !town.houseAt(x(walk + 0.5), z(walk + 0.5)); ) walk += 0.5;
+    if (walk > 1.4) band(streets, [gate.wx, gate.wz, x(walk), z(walk)], 1.24, 0.033, [0.37, 1, 1.24, 0]);
+  }
+
   // The sand.
   const groundAt = groundMaker(town);
+  const lawnAt = (x, z) => (town.greenAt(x, z) ? 1 : Math.max(0, Math.min(1, (0.36 - town.densityAt(x, z)) / 0.14)) * 0.92);
   const cells = 24;
   const step = CHUNK / cells;
   const reach = Math.ceil((REACH + 60) / CHUNK);
@@ -355,8 +473,16 @@ export function buildWorld(town) {
       const z0 = j * CHUNK;
       if (Math.hypot(x0 + CHUNK / 2, z0 + CHUNK / 2) > REACH + 130) continue;
       const heights = new Float32Array((cells + 1) ** 2);
-      for (let b = 0; b <= cells; b++) for (let a = 0; a <= cells; a++) heights[b * (cells + 1) + a] = groundAt(x0 + a * step, z0 + b * step);
-      grounds.push({ i, j, heights });
+      // What was there before the sand: 1 a garden and 0 a pavement, then 1 for water.
+      const land = new Uint8Array((cells + 1) ** 2 * 2);
+      for (let b = 0; b <= cells; b++)
+        for (let a = 0; a <= cells; a++) {
+          const [x, z, k] = [x0 + a * step, z0 + b * step, b * (cells + 1) + a];
+          heights[k] = groundAt(x, z);
+          land[k * 2] = lawnAt(x, z) * 255;
+          land[k * 2 + 1] = town.waterAt(x, z) ? 255 : 0;
+        }
+      grounds.push({ i, j, heights, land });
     }
   const heightOf = new Map(grounds.map((one) => [`${one.i},${one.j}`, one.heights]));
   const lie = (x, z) => {
@@ -378,7 +504,7 @@ export function buildWorld(town) {
 
   // Loose things. Each is [x, y, z, turn, width, height, depth, seed].
   const roll = dice(hash(town.lat * 11.3 + town.lon));
-  const loose = { lamps: [], cars: [], buses: [], bins: [], posts: [], bikes: [], stops: [], chimneys: [], vents: [], tanks: [], rubble: [], vanes: [], moons: [], kelp: [], coral: [] };
+  const loose = { lamps: [], cars: [], buses: [], bins: [], posts: [], bikes: [], stops: [], chimneys: [], vents: [], tanks: [], rubble: [], vanes: [], moons: [], kelp: [], coral: [], trees: [], bushes: [], tufts: [] };
   const add = (list, x, y, z, turn, w = 1, h = 1, d = 1, seed = roll()) => list.push(x, y, z, turn, w, h, d, seed);
   const { things } = town;
   for (const name of ["lamps", "cars", "buses", "bins", "posts", "bikes", "stops"]) for (const one of things[name]) add(loose[name], one.x, Math.max(-0.1, lie(one.x, one.z)) - (name === "cars" || name === "buses" ? 0.12 : 0), one.z, one.yaw, 1, 1, 1, one.seed);
@@ -400,7 +526,9 @@ export function buildWorld(town) {
         const a = (k ? -1 : 1) * box.hl * (house.roof === "hip" ? 0.2 : 0.35 + s() * 0.5);
         const b = (s() - 0.5) * box.hw * 0.7;
         const y = house.eaves + (box.hw - Math.abs(b)) * house.slope;
-        add(loose.chimneys, box.x + box.ux * a - box.uz * b, y - 0.7, box.z + box.uz * a + box.ux * b, Math.atan2(box.ux, box.uz), 0.55 + s() * 0.35, 1.7 + s() * 0.8, 0.5 + s() * 0.2, s());
+        const [x, z] = [box.x + box.ux * a - box.uz * b, box.z + box.uz * a + box.ux * b];
+        if (!inside(house.ring, x, z)) continue;
+        add(loose.chimneys, x, y - 0.7, z, Math.atan2(box.ux, box.uz), 0.55 + s() * 0.35, 1.7 + s() * 0.8, 0.5 + s() * 0.2, s());
       }
       continue;
     }
@@ -467,6 +595,76 @@ export function buildWorld(town) {
       }
       if (roll() < 0.1 + patch * 0.12) add(loose.coral, x + 1, lie(x + 1, z) - 0.05, z, roll() * 6.3, 0.5 + roll() * 1.2, 0.4 + roll() * 0.9, 0.5 + roll() * 1.2);
     }
+
+  // The trees of that evening: in the parks, in the gardens and along the streets.
+  const seed = dice(hash(town.lat * 7.7 + town.lon * 3.1));
+  const clearOfWalls = (x, z, r) => {
+    for (const house of town.grid.near(x, z, r)) if (inside(house.ring, x, z) || distanceTo(house.ring, x, z) < r) return false;
+    return true;
+  };
+  const plant = (x, z, size) => {
+    if (Math.hypot(x, z) > REACH * 0.9 || Math.hypot(x - town.gate.x, z - town.gate.z) < 7 || town.waterAt(x, z) || !clearOfWalls(x, z, 1.5 + size * 0.9)) return;
+    add(loose.trees, x, lie(x, z), z, seed() * 6.3, size * (0.85 + seed() * 0.3), size, size * (0.85 + seed() * 0.3), seed());
+  };
+  for (let gx = -REACH; gx < REACH; gx += 9)
+    for (let gz = -REACH; gz < REACH; gz += 9) {
+      const [x, z, r, size] = [gx + seed() * 8, gz + seed() * 8, seed(), 0.75 + seed() * 0.7];
+      const green = town.greenAt(x, z);
+      if (r > (green ? (green.kind === "wood" ? 0.85 : 0.2) : town.densityAt(x, z) < 0.26 ? 0.16 : 0.012)) continue;
+      if (!town.pavedAt(x, z, 0.6)) plant(x, z, size);
+    }
+  for (const road of town.roads) {
+    if (!["minor", "tertiary", "secondary", "primary"].includes(road.kind)) continue;
+    // Whole streets are avenues, others have none.
+    if (seed() > 0.5) continue;
+    let next = 5 + seed() * 14;
+    let run = 0;
+    for (let i = 0; i + 3 < road.line.length; i += 2) {
+      const [ax, az, bx, bz] = road.line.slice(i, i + 4);
+      const long = Math.hypot(bx - ax, bz - az);
+      if (!long) continue;
+      const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
+      for (; next < run + long; next += 11 + seed() * 6)
+        for (const side of [1, -1]) {
+          if (seed() < 0.25) continue;
+          const off = (road.width / 2 + 1.75) * side;
+          const [x, z] = [ax + ux * (next - run) - uz * off, az + uz * (next - run) + ux * off];
+          const other = town.roadNear(x, z, 5, (one) => one !== road && one.kind !== "path");
+          if (!other || other.far > other.road.width / 2 + 1) plant(x, z, 0.62 + seed() * 0.45);
+        }
+      run += long;
+    }
+  }
+
+  // Bushes at the corners of the houses, and grass around your own.
+  for (const house of town.buildings) {
+    if (!house.home || house.holy || house.base > 0.5 || Math.hypot(house.x - gate.x, house.z - gate.z) > 170) continue;
+    const { ring } = house;
+    for (let i = 0; i < ring.length; i += 2) {
+      if (seed() > 0.42) continue;
+      const j = (i + 2) % ring.length;
+      const long = Math.hypot(ring[j] - ring[i], ring[j + 1] - ring[i + 1]);
+      if (long < 3) continue;
+      const [ux, uz] = [(ring[j] - ring[i]) / long, (ring[j + 1] - ring[i + 1]) / long];
+      const t = 0.7 + seed() * 0.8;
+      const [x, z] = [ring[i] + ux * t + uz * 0.62, ring[i + 1] + uz * t - ux * 0.62];
+      if (Math.hypot(x - gate.wx, z - gate.wz) < 1.5 || lawnAt(x, z) < 0.35 || !clearOfWalls(x, z, 0.4)) continue;
+      if (town.pavedAt(x, z, 0.4)) continue;
+      const size = 0.7 + seed() * 0.7;
+      add(loose.bushes, x, lie(x, z), z, seed() * 6.3, size, size * (0.8 + seed() * 0.5), size, seed());
+    }
+  }
+  if (!gate.roof)
+    for (let dx = -33; dx < 33; dx += 0.62)
+      for (let dz = -33; dz < 33; dz += 0.62) {
+        const [x, z] = [gate.wx + gate.nx * 9 + dx + seed() * 0.6, gate.wz + gate.nz * 9 + dz + seed() * 0.6];
+        if (Math.hypot(dx, dz) > 33 || lawnAt(x, z) < 0.5) continue;
+        const along = (x - gate.wx) * gate.nx + (z - gate.wz) * gate.nz;
+        if (along > -0.3 && along < walk + 0.3 && Math.abs((x - gate.wx) * gate.nz - (z - gate.wz) * gate.nx) < 0.78) continue;
+        if (town.pavedAt(x, z, 0.2) || town.houseAt(x, z) || town.waterAt(x, z)) continue;
+        const size = 0.7 + seed() * 0.8;
+        add(loose.tufts, x, lie(x, z), z, seed() * 6.3, size, size * (0.7 + seed() * 0.7), size, seed());
+      }
 
   const out = { chunks: [], grounds, cells, step, streets: streets.pack(), loose: {} };
   for (const chunk of chunks.values()) out.chunks.push({ i: chunk.i, j: chunk.j, houses: chunk.houses.pack() });

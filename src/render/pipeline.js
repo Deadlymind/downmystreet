@@ -159,7 +159,49 @@ export class Pipeline {
     this.down = pass(downFragment, { uImage: { value: null }, uExtra: { value: null }, uPixel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = pass(upFragment, { uImage: { value: null }, uPixel: { value: new THREE.Vector2() }, uAmount: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
     this.final = pass(finalFragment, { uImage: { value: null }, uBeam: { value: null }, uBloom: { value: null }, uDepth: { value: null }, uNoise: shared.uNoise, uUnproject: { value: this.unproject }, uSize: { value: new THREE.Vector2() }, uCam: shared.uCam, uPing: shared.uPing, uTime: shared.uTime, uUnder: shared.uUnder, uExposure: { value: 1 }, uWet: { value: 0 }, uFade: { value: 1 }, uHurt: { value: 0 }, uNearFar: { value: 1 }, uBloomAmount: { value: 0.1 } });
-    this.bias = new THREE.Matrix4();
+    // What stands above the water, upside down, for the evening the sea came.
+    this.mirrorCamera = new THREE.PerspectiveCamera();
+    this.mirrorPlane = new THREE.Plane();
+    this.mirrorMat = new THREE.Matrix4();
+    this.mirrorScale = beamScale;
+  }
+
+  /** Draws the scene as the water at height y sees it. The mirror itself must be hidden meanwhile. */
+  reflect(scene, camera, y) {
+    const { renderer, mirrorCamera: eye } = this;
+    const w = Math.max(8, Math.round(this.width * this.mirrorScale));
+    const h = Math.max(8, Math.round(this.height * this.mirrorScale));
+    if (!this.mirror || this.mirror.width !== w || this.mirror.height !== h) {
+      this.mirror?.dispose();
+      this.mirror = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    }
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    eye.position.set(camera.position.x, 2 * y - camera.position.y, camera.position.z);
+    eye.up.set(up.x, -up.y, up.z);
+    eye.lookAt(eye.position.x + look.x, eye.position.y - look.y, eye.position.z + look.z);
+    eye.updateMatrixWorld();
+    eye.projectionMatrix.copy(camera.projectionMatrix);
+    eye.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    this.unproject.multiplyMatrices(eye.matrixWorld, eye.projectionMatrixInverse);
+    this.mirrorMat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
+    // The near end of the view lies on the water (after Lengyel), so nothing below it gets into the picture.
+    const plane = this.mirrorPlane.setComponents(0, 1, 0, -y - 0.02).applyMatrix4(eye.matrixWorldInverse);
+    const e = eye.projectionMatrix.elements;
+    const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const far = new THREE.Vector4((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    clip.multiplyScalar(2 / clip.dot(far));
+    e[2] = clip.x;
+    e[6] = clip.y;
+    e[10] = clip.z + 1;
+    e[14] = clip.w;
+    const before = shared.uCam.value.clone();
+    shared.uCam.value.copy(eye.position);
+    renderer.setRenderTarget(this.mirror);
+    renderer.clear();
+    renderer.render(scene, eye);
+    shared.uCam.value.copy(before);
+    return this.mirror.texture;
   }
 
   setSize(width, height) {
@@ -215,11 +257,11 @@ export class Pipeline {
     const under = shared.uUnder.value > 0.5;
     this.frame++;
     if (under && shared.uLampColor.value.r > 0.001) this.castShadow(scene, casters);
+    this.unproject.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     renderer.setRenderTarget(this.main);
     renderer.clear();
     renderer.render(scene, camera);
     const depth = this.main.depthTexture;
-    this.unproject.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
 
     this.beam.uniforms.uDepth.value = depth;
     this.beam.uniforms.uFrame.value = this.frame;

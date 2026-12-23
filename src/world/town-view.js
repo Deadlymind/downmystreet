@@ -2,7 +2,7 @@
 import * as THREE from "../../vendor/three.module.min.js";
 import { shared } from "../render/water.js";
 import { CHUNK } from "./build.js";
-import { houseMaterials, sandMaterial, streetMaterial } from "./materials.js";
+import { filmHouses, houseMaterials, sandMaterial, streetMaterial } from "./materials.js";
 import { makeLoose } from "./props.js";
 
 const geometryOf = ({ position, normal, uv, info, more, index }) => {
@@ -37,7 +37,8 @@ export class TownView {
     this.streets = new THREE.Mesh(geometryOf(world.streets), streetMaterial());
     this.group.add(this.streets);
 
-    const sand = sandMaterial();
+    const sand = (this.sand = sandMaterial());
+    this.floor = [];
     const w = world.cells + 1;
     const index = [];
     for (let j = 0; j < world.cells; j++)
@@ -47,7 +48,7 @@ export class TownView {
       }
     const shape = new THREE.BufferAttribute(new Uint16Array(index), 1);
     this.heights = new Map();
-    for (const { i, j, heights } of world.grounds) {
+    for (const { i, j, heights, land } of world.grounds) {
       this.heights.set(`${i},${j}`, heights);
       const position = new Float32Array(w * w * 3);
       const normal = new Float32Array(w * w * 3);
@@ -67,14 +68,17 @@ export class TownView {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(position, 3));
       g.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+      g.setAttribute("aLand", new THREE.BufferAttribute(land, 2, true));
       g.setIndex(shape);
       g.computeBoundingSphere();
-      this.group.add(new THREE.Mesh(g, sand));
+      this.floor.push(new THREE.Mesh(g, sand));
     }
     // Beyond the town there is only sand.
     const plain = new THREE.Mesh(new THREE.RingGeometry(560, 2400, 48, 6).rotateX(-Math.PI / 2), sand);
     plain.position.y = -0.4;
-    this.group.add(plain);
+    plain.geometry.setAttribute("aLand", new THREE.BufferAttribute(new Uint8Array(plain.geometry.attributes.position.count * 2).map((_, k) => (k % 2 ? 0 : 255)), 2, true));
+    this.floor.push(plain);
+    this.group.add(...this.floor);
 
     this.loose = makeLoose(world.loose, amount);
     for (const one of this.loose) {
@@ -82,6 +86,19 @@ export class TownView {
       if (one.mesh.layers.isEnabled(1)) this.casters.push(one.mesh);
     }
     this.last = new THREE.Vector3(1e9, 0, 0);
+    this.young(false);
+  }
+
+  /** The town as it was on the evening the sea came, or as it lies there now. */
+  young(on) {
+    this.film = on;
+    const { houses } = this;
+    if (on) this.then ??= { houses: filmHouses(), streets: streetMaterial(true), sand: sandMaterial(true) };
+    for (const mesh of this.chunks) mesh.material = on ? this.then.houses : houses.picture;
+    this.now ??= this.streets.material;
+    this.streets.material = on ? this.then.streets : this.now;
+    for (const mesh of this.floor) mesh.material = on ? this.then.sand : this.sand;
+    for (const one of this.loose) one.mesh.visible = one.when !== (on ? "later" : "then");
   }
 
   groundAt(x, z) {
@@ -102,7 +119,7 @@ export class TownView {
 
   update(camera, above = false) {
     const reach = above ? 480 : shared.uPing.value.w < 8 ? 330 : 190;
-    this.streets.visible = !above;
+    this.streets.visible = !above || this.film;
     for (const mesh of this.chunks) {
       const s = mesh.geometry.boundingSphere;
       mesh.visible = s.center.distanceTo(camera.position) - s.radius < reach;
@@ -118,6 +135,8 @@ export class TownView {
     for (const one of this.loose) one.dispose();
     this.houses.picture.dispose();
     this.houses.shadow.dispose();
-    this.streets.material.dispose();
+    this.now.dispose();
+    this.sand.dispose();
+    if (this.then) for (const one of Object.values(this.then)) one.dispose();
   }
 }

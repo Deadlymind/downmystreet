@@ -149,14 +149,17 @@ export function boardMaterial(texture, own = {}) {
           c=texture2D(uAtlas,vUv).rgb; bright=dot(c,vec3(.3,.6,.1));
           // Chips first at the rim, where the iron has rusted through.
           vec2 e=min(vBox.xy,vBox.zw-vBox.xy); float edge=min(e.x,e.y);
-          float chip=g.r*.55+g.g*.25+w.r*.42+smoothstep(.16,.0,edge)*.17; float gone=smoothstep(.835,.86,chip)*uWear, ring=smoothstep(.79,.835,chip)*uWear;
+          float chip=g.r*.55+g.g*.25+w.r*.42+smoothstep(.16,.0,edge)*.17; float worn=uWear*smoothstep(.05,.9,uAge); float gone=smoothstep(.835,.86,chip)*worn, ring=smoothstep(.79,.835,chip)*worn;
           vec3 rust=mix(vec3(.17,.06,.02),vec3(.42,.17,.05),g.b); c=mix(c,vec3(.03,.03,.035),ring*.8); c=mix(c,rust,gone); gloss*=1.-gone; bright*=1.-gone;
-          float run=smoothstep(.55,.8,noise4(vec2(vBox.x*7.+vKind.x*31.,vBox.y*.5)).g)*uWear; c=mix(c,c*vec3(.62,.46,.32),run*.55);
-          float weed=smoothstep(.64,.84,w.g*.8+(1.-vBox.y/vBox.w)*.15)*uWear; c=mix(c,vec3(.10,.14,.05)*(.6+.8*g.r),weed*.58); bright*=1.-weed*.5; gloss*=1.-weed;
+          float run=smoothstep(.55,.8,noise4(vec2(vBox.x*7.+vKind.x*31.,vBox.y*.5)).g)*worn; c=mix(c,c*vec3(.62,.46,.32),run*.55);
+          float weed=smoothstep(.64,.84,w.g*.8+(1.-vBox.y/vBox.w)*.15)*worn; c=mix(c,vec3(.10,.14,.05)*(.6+.8*g.r),weed*.58); bright*=1.-weed*.5; gloss*=1.-weed;
         }
-        float silt=smoothstep(.4,.9,n.y); c=mix(c,vec3(.45,.39,.27)*(.7+.5*g.r),silt);
+        float silt=smoothstep(.4,.9,n.y)*uAge; c=mix(c,vec3(.45,.39,.27)*(.7+.5*g.r),silt);
         n=normalize(n+vec3(g.g-.5,g.b-.5,g.r-.5)*.10);
-        vec3 color=submerge(shine(c,n,vPos,gloss,0.),vPos);
+        vec3 lit=shine(c,n,vPos,gloss,0.);
+        // On that evening the shops still had their signs lit.
+        if(uAge<.1&&vKind.y>.5&&vKind.y<1.5) lit+=c*vec3(1.,.80,.55)*1.15*step(flood(vPos.xz),vPos.y-2.2);
+        vec3 color=submerge(lit,vPos);
         // Names light up when the sound has passed over them.
         if(uPing.w<9.){ float behind=uPing.w*78.-length(vPos-uPing.xyz); float a=smoothstep(0.,5.,behind)*exp(-behind/210.)*smoothstep(9.,5.,uPing.w); color+=mix(vec3(.22,1.,.80),c*1.6,.25)*bright*a*.85*exp(-length(vPos-uCam)*.008); }
         gl_FragColor=vec4(color,1.);

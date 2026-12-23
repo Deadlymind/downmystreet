@@ -37,24 +37,72 @@ export const shared = {
   uPeek: { value: 0 },
   // The evening above: where the sun went down.
   uSun: { value: new THREE.Vector3(-0.42, 0.075, -0.9).normalize() },
+  // How long the town has been under: 0 on the evening the sea came, 1 after three hundred years.
+  uAge: { value: 1 },
+  // The first wave: where it runs (x, z), how far it has come that way, and whether there still is a front.
+  uFlood: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uSwell: { value: 1 },
+  // The clouds and stars have their own clock, so the years can race by.
+  uSkyTime: { value: 0 },
+  uHazy: { value: 0.0034 },
 };
+
+/** The sea coming in. Needs uFlood, uSea and uNoise. */
+export const floodGlsl = /* glsl */ `
+/** How many metres the first wave is past a place. Its edge runs ahead in tongues. */
+float past(vec2 p){ return uFlood.z-dot(p,uFlood.xy)+(texture2D(uNoise,p*.0066).r-.5)*13.+(texture2D(uNoise,p*.0266+.14).g-.5)*2.2; }
+/** The height of the water at a place. */
+float flood(vec2 p){
+  if(uFlood.w<.5) return uSea;
+  float b=past(p), churn=texture2D(uNoise,p*.017-uFlood.xy*uTime*.02).g;
+  return mix(-2.5,uSea,smoothstep(-1.2,2.2,b))+smoothstep(-1.2,1.6,b)*exp(-max(b-1.6,0.)*.17)*(.25+1.25*churn);
+}`;
+
+/** The same numbers outside the shaders, so that nobody ends up under the wave. */
+export function floodAt(x, z) {
+  const { x: dx, y: dz, z: come, w: on } = shared.uFlood.value;
+  if (on < 0.5) return shared.uSea.value;
+  const { data, width } = shared.uNoise.value.image;
+  const look = (u, v, layer) => {
+    const [a, b] = [(u - Math.floor(u)) * width - 0.5, (v - Math.floor(v)) * width - 0.5];
+    const [i, j] = [Math.floor(a), Math.floor(b)];
+    const at = (p, q) => data[((((q + width) % width) * width + ((p + width) % width)) << 2) + layer] / 255;
+    const [f, g] = [a - i, b - j];
+    return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g;
+  };
+  const step = (from, to, v) => {
+    const k = Math.max(0, Math.min(1, (v - from) / (to - from)));
+    return k * k * (3 - 2 * k);
+  };
+  const b = come - x * dx - z * dz + (look(x * 0.0066, z * 0.0066, 0) - 0.5) * 13 + (look(x * 0.0266 + 0.14, z * 0.0266 + 0.14, 1) - 0.5) * 2.2;
+  const time = shared.uTime.value;
+  const churn = look(x * 0.017 - dx * time * 0.02, z * 0.017 - dz * time * 0.02, 1);
+  return -2.5 + (shared.uSea.value + 2.5) * step(-1.2, 2.2, b) + step(-1.2, 1.6, b) * Math.exp(-Math.max(b - 1.6, 0) * 0.17) * (0.25 + 1.25 * churn);
+}
 
 export const waterGlsl = /* glsl */ `
 #define POINTS ${POINTS}
-uniform float uTime, uSea, uUnder, uDay, uFog, uLampFall, uAmbient, uPeek;
+#ifdef FILM
+const float uUnder=0.;
+#else
+uniform float uUnder;
+#endif
+uniform float uTime, uSea, uDay, uFog, uLampFall, uAmbient, uPeek, uAge, uSwell, uSkyTime, uHazy;
 uniform vec3 uCam, uLampPos, uLampDir, uLampColor, uSubPos, uLow, uHigh, uNearLow, uNearHigh, uClear, uLampClear;
 uniform vec2 uLampCone;
 uniform mat4 uLampMat;
 uniform sampler2D uLampMap, uNoise, uCaustic;
 uniform vec4 uPoint[POINTS];
 uniform vec3 uPointColor[POINTS];
-uniform vec4 uPing;
+uniform vec4 uPing, uFlood;
 uniform vec3 uSun;
 
 float hash1(float n){ return fract(sin(n*127.1+311.7)*43758.5453); }
 float hash2(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec4 noise4(vec2 p){ return texture2D(uNoise,p/64.); }
 float soft(vec2 p){ return noise4(p).r; }
+
+${floodGlsl}
 
 /** 0 where something would stand between the player and the submarine: a tube from the eye to the boat, and the outline of the boat itself. */
 float clearOf(vec3 p,float inner,float outer){
@@ -72,11 +120,11 @@ vec3 duskSky(vec3 d){
   vec3 c=mix(vec3(.040,.088,.165),vec3(.006,.016,.046),smoothstep(.0,.52,h));
   c=mix(c,mix(vec3(.060,.100,.160),vec3(.46,.20,.115),s),exp(-h*8.5));
   c+=vec3(1.7,.50,.12)*exp(-h*22.)*pow(max(to,0.),10.)*.95+vec3(1.,.30,.10)*exp(-h*10.)*pow(max(to,0.),5.)*.22;
-  vec2 q=d.xz/(h+.10); float n=noise4(q*vec2(1.6,4.6)+vec2(uTime*.012,3.)).r*.62+noise4(q*vec2(5.,11.)+vec2(uTime*.02,0.)).g*.38;
+  vec2 q=d.xz/(h+.10); float n=noise4(q*vec2(1.6,4.6)+vec2(uSkyTime*.012,3.)).r*.62+noise4(q*vec2(5.,11.)+vec2(uSkyTime*.02,0.)).g*.38;
   float cloud=smoothstep(.50,.80,n)*smoothstep(.015,.10,h)*smoothstep(.85,.22,h);
   c=mix(c,mix(vec3(.040,.060,.105),vec3(1.05,.34,.16),s*exp(-h*4.)),cloud*.80);
   // The first stars.
-  vec2 a=vec2(atan(d.x,d.z)*46.,d.y*52.); vec2 cell=floor(a); vec2 f=fract(a)-.5; float r=hash2(cell); vec2 o=vec2(fract(r*71.3),fract(r*913.1))-.5;
+  vec2 a=vec2(atan(d.x,d.z)*46.+(uSkyTime-uTime)*.7,d.y*52.); vec2 cell=floor(a); vec2 f=fract(a)-.5; float r=hash2(cell); vec2 o=vec2(fract(r*71.3),fract(r*913.1))-.5;
   c+=vec3(.75,.85,1.)*smoothstep(.055,.0,length(f-o*.7))*step(.80,r)*smoothstep(.16,.6,h)*(1.-cloud)*(.35+.4*sin(uTime*(1.+r*2.)+r*90.)+.35);
   return c;
 }
@@ -100,10 +148,12 @@ vec3 submerge(vec3 color,vec3 pos){
     // Far things fade into the sky right behind them and stay a shade darker, so towers stand there as silhouettes.
     float up=max(v.y/max(d,.001),.02);
     vec3 behind=duskSky(normalize(vec3(v.x,up*d,v.z)))*mix(1.,.7,smoothstep(.02,.09,up));
-    return mix(color,behind,1.-exp(-d*.0034));
+    return mix(color,behind,1.-exp(-d*uHazy));
   }
+#ifndef FILM
   vec3 t=clearness(d);
   return color*t+openWater(v/max(d,.001),mix(uCam.y,pos.y,.35*exp(-d*.011)))*(1.-exp(-d*uFog));
+#endif
 }
 
 float beamCone(vec3 pos,out vec3 toLamp,out float d){
@@ -150,6 +200,7 @@ vec3 dusk(vec3 albedo,vec3 n,vec3 pos,float gloss){
 /** All the light that reaches a surface, times its colour. */
 vec3 shine(vec3 albedo,vec3 n,vec3 pos,float gloss,float through){
   if(uUnder<.5) return dusk(albedo,n,pos,gloss);
+#ifndef FILM
   vec3 view=normalize(uCam-pos);
   float down=clamp((uSea-pos.y)/uSea,0.,1.15);
   float light=exp(-down*3.1);
@@ -174,6 +225,7 @@ vec3 shine(vec3 albedo,vec3 n,vec3 pos,float gloss,float through){
     if(r<reach){ float f=1.-r/reach; float nl=dot(n,v/r); sum+=uPointColor[i]*(albedo*(max(nl,0.)*.85+.15+max(-nl,0.)*through))*f*f/(1.+r*r*.09); }
   }
   return sum;
+#endif
 }
 `;
 
@@ -257,14 +309,15 @@ export function makeCaustic(renderer, size = 512) {
 export const uniformsWith = (own = {}) => ({ ...shared, ...own });
 
 /** Open water behind everything. The sky above the sea is painted by the surface scene. */
-export function makeBackdrop() {
+export function makeBackdrop(unproject) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   const material = new THREE.ShaderMaterial({
-    uniforms: uniformsWith(),
+    // The mirror in the water is drawn with a slanted camera, so the straight one is handed over.
+    uniforms: uniformsWith({ uUnproject: { value: unproject } }),
     depthTest: false,
     depthWrite: false,
-    vertexShader: "varying vec3 vDir; uniform vec3 uCam; void main(){ vec4 h=inverse(projectionMatrix*viewMatrix)*vec4(position.xy,1.,1.); vDir=h.xyz/h.w-uCam; gl_Position=vec4(position.xy,1.,1.); }",
+    vertexShader: "varying vec3 vDir; uniform vec3 uCam; uniform mat4 uUnproject; void main(){ vec4 h=uUnproject*vec4(position.xy,1.,1.); vDir=h.xyz/h.w-uCam; gl_Position=vec4(position.xy,1.,1.); }",
     fragmentShader: waterGlsl + "varying vec3 vDir; void main(){ vec3 d=normalize(vDir); gl_FragColor=vec4(uUnder>.5?openWater(d,uCam.y):duskSky(d),1.); }",
   });
   const mesh = new THREE.Mesh(g, material);

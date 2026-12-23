@@ -148,6 +148,14 @@ export class Sound {
     chain(growl, filter("bandpass", 330, 1.8), rattle, this.beast);
     this.beast.connect(this.master);
     this.beast.connect(this.hall);
+    // The evening the sea came: a rumble in the ground, then rushing water.
+    this.rumble = gain(0);
+    chain(loop(deep, 0.8), filter("lowpass", 110), gain(2.2), this.rumble, this.master);
+    chain(loop(noise, 0.35), filter("bandpass", 210, 0.7), gain(0.3), this.rumble);
+    this.rush = gain(0);
+    this.rushBand = filter("bandpass", 900, 0.45);
+    chain(loop(noise, 0.8), this.rushBand, this.rush, this.master);
+    chain(loop(noise, 1.3), filter("highpass", 2600), gain(0.22), this.rush);
     this.nextBubble = 0;
     this.nextWhale = ctx.currentTime + 7;
     this.nextNote = 0;
@@ -299,13 +307,13 @@ export class Sound {
   }
 
   /** Keeps the beds, the engine and the music going. */
-  update({ under, thrust, beast, playing, layers }) {
+  update({ under, thrust, beast, playing, layers, film }) {
     if (!this.ctx) return;
     const { ctx } = this;
     const t = ctx.currentTime;
     const soft = (param, value, time = 0.25) => param.setTargetAtTime(value, t, time);
     soft(this.deepBed.gain, under ? 0.11 : 0, 0.4);
-    soft(this.seaBed.gain, under ? 0 : 0.15, 0.4);
+    soft(this.seaBed.gain, under ? 0 : film ? 0.05 : 0.15, 0.4);
     soft(this.engine.gain, playing ? 0.028 + thrust * 0.075 : 0, 0.2);
     soft(this.engineLow.frequency, 130 + thrust * 260, 0.2);
     soft(this.whirr.gain, playing ? thrust * 0.085 : 0, 0.2);
@@ -313,6 +321,9 @@ export class Sound {
     for (const [tone, f] of this.tones) soft(tone.frequency, f * (0.8 + thrust * 0.5), 0.25);
     soft(this.prop.frequency, 4 + thrust * 12, 0.3);
     soft(this.beast.gain, beast * beast * 0.5, 0.3);
+    soft(this.rumble.gain, (film?.rumble ?? 0) * 0.42, 0.35);
+    soft(this.rush.gain, (film?.rush ?? 0) * 0.34, 0.25);
+    soft(this.rushBand.frequency, 500 + (film?.rush ?? 0) * 900, 0.4);
     if (under && t > this.nextBubble) {
       this.nextBubble = t + 0.5 + Math.random() * 3.2;
       for (let i = 0; i < 1 + Math.random() * 4; i++) this.bubble(i * (0.05 + Math.random() * 0.06));

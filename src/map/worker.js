@@ -8,10 +8,10 @@ self.onmessage = async ({ data: { id, place } }) => {
     self.postMessage({ id, step: "build" });
     const world = buildWorld(town);
     const move = [world.streets, ...world.chunks.map((chunk) => chunk.houses)].flatMap((mesh) => Object.values(mesh).map((list) => list.buffer));
-    for (const one of world.grounds) move.push(one.heights.buffer);
+    for (const one of world.grounds) move.push(one.heights.buffer, one.land.buffer);
     for (const list of Object.values(world.loose)) move.push(list.buffer);
     // Functions and search grids stay here; the game builds its own from the houses.
-    const { grid, walls, houseAt, greenAt, roadNear, streetOf, greens, waters, roads, named, things, ...plain } = town;
+    const { grid, walls, houseAt, greenAt, waterAt, densityAt, pavedAt, roadNear, streetOf, greens, waters, roads, named, things, ...plain } = town;
     plain.home = { ...town.home };
     plain.tallest = town.tallest && { x: town.tallest.x, z: town.tallest.z, top: town.tallest.top };
     plain.buildings = town.buildings.map(({ ring, holes, height, eaves, top, roof, base, ruin, floor, slope, box, bounds, x, z, seed, area, home, holy, halls, domes, cap }) => ({ ring, holes, height, eaves, top, roof, base, ruin, floor, slope, box, bounds, x, z, seed, area, home, holy, halls, domes, cap }));

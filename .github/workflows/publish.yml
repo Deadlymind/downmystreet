@@ -30,7 +30,11 @@ jobs:
           node-version: 26.15.1
 
       - name: Check every script
-        run: find src test tools -name '*.js' -o -name '*.mjs' | xargs -n1 node --check
+        # Read as modules: "node --check file.js" lets broken module files pass.
+        run: |
+          find src test tools -name '*.js' -o -name '*.mjs' | while read -r file; do
+            node --input-type=module --check < "$file" || { echo "Broken: $file"; exit 1; }
+          done
 
       - name: Build four towns from the real map
         run: node test/build.mjs

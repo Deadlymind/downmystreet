@@ -54,9 +54,9 @@ label{display:block;font-weight:600;margin-bottom:7px}
 
 .sign{display:inline-block;background:var(--enamel);color:var(--white);border:3px solid var(--white);border-radius:7px;box-shadow:0 0 0 1.5px var(--ink);font:700 31px/1 var(--sign);padding:7px 17px 9px;white-space:nowrap}
 .sign.small{font-size:24px;padding:4px 11px 6px;border-width:2px;font-variant-numeric:tabular-nums}
-#hud{position:fixed;inset:0;pointer-events:none}
-#street{position:absolute;left:var(--edge);top:var(--top);max-width:min(62vw,560px);overflow:hidden;text-overflow:ellipsis;transform-origin:50% 0}
-#street.turn{animation:turn .5s cubic-bezier(.3,.7,.3,1.25)}
+#hud,#film{position:fixed;inset:0;pointer-events:none}
+#street,#film-sign{position:absolute;left:var(--edge);top:var(--top);max-width:min(62vw,560px);overflow:hidden;text-overflow:ellipsis;transform-origin:50% 0}
+.turn{animation:turn .5s cubic-bezier(.3,.7,.3,1.25)}
 @keyframes turn{0%{transform:perspective(500px) rotateX(-92deg)}100%{transform:none}}
 #air{position:absolute;right:var(--edge);top:calc(var(--top) + 58px);display:grid;justify-items:center;gap:12px}
 #air ol{display:grid;gap:5px;justify-items:center}
@@ -94,6 +94,10 @@ label{display:block;font-weight:600;margin-bottom:7px}
 #radio b{color:var(--lamp);font-weight:700;margin-right:.55em}
 /* Up on the rafts it speaks beside the card, never under it. */
 body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:calc(max(20px,var(--edge) - 26px) + 494px);right:20px;transform:none;width:fit-content}
+/* The evening the sea came. */
+#film-line{position:absolute;left:50%;bottom:calc(var(--foot) + 26px);transform:translateX(-50%);width:max-content;max-width:min(88vw,620px);padding:8px 18px 9px;border-radius:7px;background:#04141bcc;font-size:21px;line-height:1.4;text-align:center;text-wrap:balance;opacity:0;transition:opacity .5s}
+#film-line.on{opacity:1}
+#skip{position:absolute;right:var(--edge);top:var(--top);pointer-events:auto;font-size:18px;padding:10px 0 10px 18px}
 #touch{position:absolute;right:var(--edge);bottom:var(--foot);display:none;gap:14px}
 #touch button,#t-menu{pointer-events:auto;width:64px;height:64px;border-radius:50%;border:3px solid var(--white);background:var(--enamel);color:var(--white);display:grid;place-items:center;touch-action:manipulation}
 #touch svg,#t-menu svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
@@ -112,7 +116,7 @@ body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:calc(ma
 #menu dt{font-weight:700}
 #credits{position:fixed;left:var(--edge);right:var(--edge);bottom:max(10px,env(safe-area-inset-bottom));font-size:14px;line-height:1.4;color:#d9cdb6}
 #credits a{color:inherit;text-underline-offset:3px}
-body[data-mode="dive"] #credits,body[data-mode="sink"] #credits,body[data-mode="surface"] #credits,body[data-mode="winch"] #credits{display:none}
+body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="sink"] #credits,body[data-mode="surface"] #credits,body[data-mode="winch"] #credits{display:none}
 .for-touch{display:none}
 .touch .for-touch{display:block}
 .touch .for-mouse{display:none!important}

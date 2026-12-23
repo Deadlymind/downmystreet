@@ -166,10 +166,17 @@ export function buildTown(tiles, { lat, lon }) {
         if (type !== 3) continue;
         const kind = String(props.class ?? name);
         if (name === "landuse" && !["cemetery", "pitch", "playground"].includes(kind)) continue;
+        if (name === "water" && (props.brunnel === "tunnel" || kind === "swimming_pool")) continue;
+        let last = null;
         for (const part of parts) {
-          if (areaOf(part) < 0) continue;
           const ring = cutRing(make(part), x0, z0, x1, z1);
-          if (ring.length >= 6 && near(boundsOf(ring))) list.push({ kind, ring, bounds: boundsOf(ring) });
+          // An island in the water before it.
+          if (areaOf(part) < 0) {
+            if (last && ring.length >= 6) last.holes.push(ring);
+            continue;
+          }
+          last = null;
+          if (ring.length >= 6 && near(boundsOf(ring))) list.push((last = { kind, ring, holes: [], bounds: boundsOf(ring) }));
         }
       }
     }
@@ -303,6 +310,14 @@ export function buildTown(tiles, { lat, lon }) {
       }
     }
     return best;
+  };
+  /** Whether a road, with its pavement, covers this place. The nearest road is not always the one that does. */
+  const pavedAt = (x, z, extra = 0) => {
+    for (const { road, i } of lanes.near(x, z, 14)) {
+      const bare = ["path", "track", "service", "rail", "transit", "motorway"].includes(road.kind);
+      if (nearestOn(road.line[i], road.line[i + 1], road.line[i + 2], road.line[i + 3], x, z).far < road.width / 2 + (bare ? 0 : 2.1) + extra) return true;
+    }
+    return false;
   };
   // The names of tunnels do not belong to the streets above them.
   const open = named.filter(({ line }) => {
@@ -525,6 +540,13 @@ export function buildTown(tiles, { lat, lon }) {
     return found;
   };
 
+  const waterGrid = new Grid(48);
+  for (const water of waters) waterGrid.add(water, ...water.bounds);
+  const waterAt = (x, z) => {
+    for (const water of waterGrid.near(x, z)) if (inside(water.ring, x, z) && !water.holes.some((hole) => inside(hole, x, z))) return water;
+    return null;
+  };
+
   // The net of streets.
   const nodes = [];
   const byPlace = new Map();
@@ -631,6 +653,9 @@ export function buildTown(tiles, { lat, lon }) {
     walls,
     houseAt,
     greenAt,
+    waterAt,
+    densityAt,
+    pavedAt,
     roadNear,
     streetOf,
     street: streetOf(home.x, home.z, 120),

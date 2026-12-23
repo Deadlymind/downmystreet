@@ -71,14 +71,15 @@ async function begin() {
         if (step === "build") say("Putting the houses back where they stood.");
       });
       const name = place.sign || town.street || place.title;
-      game.sign(name);
-      game.sound.tink();
       const deep = Math.round(SEA - Math.max(0, game.gateFloor));
       $("depth-line").textContent = `${name} is ${deep} metres below you. The chain of this buoy ends at your front door.`;
-      start.hidden = true;
-      ready.hidden = false;
       say("");
-      $("dive").focus({ preventScroll: true });
+      if (game.calm) {
+        // Nothing starts to move by itself here. The film waits behind its button.
+        game.sign(name);
+        game.sound.tink();
+        game.onMode("ready");
+      } else game.watch();
     } catch (error) {
       console.warn(error);
       say("The map did not load. Check your connection and try again.", true);
@@ -137,11 +138,38 @@ async function begin() {
   };
   $("elsewhere").addEventListener("click", back);
 
+  // The evening the sea came.
+  const turn = (box, text) => {
+    box.hidden = !text;
+    if (!text) return;
+    box.firstElementChild.textContent = text;
+    box.classList.remove("turn");
+    void box.offsetWidth;
+    box.classList.add("turn");
+  };
+  game.onFilm = ({ sign, line }) => {
+    if (sign !== undefined) turn($("film-sign"), sign);
+    if (line === undefined) return;
+    if (line) $("film-line").textContent = line;
+    $("film-line").classList.toggle("on", !!line);
+  };
+  $("skip").addEventListener("click", () => game.cut());
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || game.mode !== "film") return;
+    event.preventDefault();
+    game.cut();
+  });
+  $("again").addEventListener("click", () => game.watch());
+
   game.onMode = (mode) => {
     body.dataset.mode = mode;
     if (mode !== "surface" && mode !== "end") card.hidden = true;
-    ready.hidden = true;
+    ready.hidden = mode !== "ready";
+    $("film").hidden = mode !== "film";
+    game.onFilm({ sign: "", line: "" });
     start.hidden = mode !== "title";
+    if (mode === "film") $("film").focus({ preventScroll: true });
+    if (mode === "ready") $("dive").focus({ preventScroll: true });
     if (mode === "dive") $("sea").focus?.({ preventScroll: true });
     if (mode === "title") examples();
   };
@@ -193,7 +221,7 @@ async function begin() {
   };
   game.onHush = hush;
   $("hush").addEventListener("click", hush);
-  document.addEventListener("visibilitychange", () => document.hidden && pause());
+  document.addEventListener("visibilitychange", () => document.hidden && game.mode !== "film" && pause());
 
   // Fingers.
   $("t-menu").addEventListener("click", pause);

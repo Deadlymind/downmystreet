@@ -8,12 +8,35 @@ const PAINT = [9, 0, 0]; // Marks car paint: the shader picks a colour for every
 const paint = /* glsl */ `
 vec3 coat(float s){ float k=floor(s*8.); return k<1.?vec3(.46,.07,.05):k<2.?vec3(.62,.58,.50):k<3.?vec3(.09,.17,.32):k<4.?vec3(.42,.43,.44):k<5.?vec3(.10,.24,.19):k<6.?vec3(.62,.40,.08):k<7.?vec3(.08,.08,.09):vec3(.24,.40,.46); }
 void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  if(vColor.r>5.) vColor=coat(shape.w);
-  // Sunk in a little, never quite level.
-  float a=(fract(shape.w*7.)-.5)*.13, b=(fract(shape.w*13.)-.5)*.10; p.y+=p.x*a+p.z*b-.05-fract(shape.w*3.)*.16;
+  float s=shape.w; if(vColor.r>5.) vColor=coat(s);
+  float on=0.;
+  if(uAge>.5){
+    // Sunk in a little, never quite level.
+    float a=(fract(s*7.)-.5)*.13, b=(fract(s*13.)-.5)*.10; p.y+=p.x*a+p.z*b-.05-fract(s*3.)*.16;
+  } else {
+    // The water picks it up, carries it a little way and lets it go, nose first.
+    float h=flood(place.xz)-.5, most=1.6+fract(s*23.)*5., up=clamp(h,0.,most), under=max(h-most,0.); up=max(up-under*.5,0.); float k=smoothstep(0.,.5,up);
+    float pitch=k*(sin(uTime*1.3+s*40.)*.05+.08+min(under*.16,.75)), roll=k*sin(uTime*1.7+s*70.)*.08, yaw=k*(fract(s*11.)-.5)*1.7*smoothstep(0.,4.,h);
+    float c=cos(pitch), q=sin(pitch); p.yz=vec2(c*p.y-q*p.z,q*p.y+c*p.z); n.yz=vec2(c*n.y-q*n.z,q*n.y+c*n.z);
+    c=cos(roll); q=sin(roll); p.xy=vec2(c*p.x-q*p.y,q*p.x+c*p.y); n.xy=vec2(c*n.x-q*n.y,q*n.x+c*n.y);
+    c=cos(yaw); q=sin(yaw); p.xz=vec2(c*p.x+q*p.z,c*p.z-q*p.x); n.xz=vec2(c*n.x+q*n.z,c*n.z-q*n.x);
+    vec2 drift=uFlood.xy*k*min(h*.8,3.); c=cos(place.w); q=sin(place.w); p.xz+=vec2(c*drift.x-q*drift.y,q*drift.x+c*drift.y); p.y+=up;
+    // Every third one blinks and howls until its battery drowns.
+    on=step(-.3,h)*step(h,2.+fract(s*5.)*3.)*step(.62,fract(s*37.))*step(.5,fract(uTime*1.05+s*7.));
+  }
+  if(vMat.y>.5){ bool head=position.z>0.; if(on>0.) vColor=head?vec3(1.,.80,.50):vec3(1.,.07,.02); vMat.y=on*(head?7.:4.); }
 }`;
 const lean = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float a=(fract(shape.w*7.)-.5)*.055, b=(fract(shape.w*13.)-.5)*.05; if(fract(shape.w*31.)>.86) a*=5.; p.x+=a*p.y*(.4+p.y*.12); p.z+=b*p.y; }`;
+void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float a=(fract(shape.w*7.)-.5)*.055*uAge, b=(fract(shape.w*13.)-.5)*.05*uAge; if(fract(shape.w*31.)>.86) a*=5.; p.x+=a*p.y*(.4+p.y*.12); p.z+=b*p.y; }`;
+/** Street lamps: they burn on the evening the sea came, until the first wave has passed them. */
+const lampLean = `${lean.replace("void move", "void bend")}
+void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
+  bend(p,n,place,shape);
+  if(vMat.y>.5){ float b=uFlood.w>.5?past(place.xz):uSea*20.; float on=uAge>.1||b>15.?0.:b<1.?1.:step(.5,fract(sin(floor(uTime*14.)*12.9+shape.w*78.2)*43758.5)); if(on>0.) vColor=vec3(1.,.60,.25); vMat.y=on*8.; }
+}`;
+/** Trees, which the sea took: they stand only on that evening. */
+const leafy = /* glsl */ `
+void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float h=p.y, t=uTime*.8+place.x*.2+place.z*.13, deep=max(flood(place.xz),0.); float push=.012+.02*smoothstep(0.,3.,deep); p.x+=sin(t+p.z*.5)*push*h; p.z+=cos(t*.83+p.x*.5)*push*h; vColor=aColor*(.72+.5*fract(shape.w*11.)); if(aMat.y<-.5) vColor=mix(vColor,vColor.gbr*vec3(1.4,.9,.7),fract(shape.w*7.)*.32); }`;
 const sway = /* glsl */ `
 void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
   float h=position.y, t=uTime*.55+place.x*.11+place.z*.15+fract(shape.w*9.)*2.; float a=h*sqrt(h)*shape.y;
@@ -32,7 +55,7 @@ function lamp() {
     .turned([[0.001, 0], [0.2, 0], [0.2, 0.12], [0.13, 0.35], [0.1, 0.9], [0.065, 1.0], [0.05, 5.6], [0.001, 5.6]], metal, { gloss: 0.4, grow: 0.8 }, 9)
     .bent([[0, 5.45, 0], [0.12, 5.95, 0], [0.55, 6.2, 0], [1.05, 6.16, 0]], 0.04, metal, { gloss: 0.4, grow: 0.7 }, 10, 6)
     .turned([[0.001, 0.26], [0.09, 0.24], [0.13, 0.12], [0.27, 0], [0.24, -0.02]], metal, { gloss: 0.4, grow: 0.7, at: [1.12, 6.0, 0] }, 12)
-    .ball(0.15, "#9aa593", { gloss: 0.8, grow: 0.3, at: [1.12, 5.96, 0], size: [1, 0.75, 1] }, 10, 7);
+    .ball(0.15, "#9aa593", { gloss: 0.8, grow: 0.3, glow: 1, at: [1.12, 5.96, 0], size: [1, 0.75, 1] }, 10, 7);
 }
 function car() {
   const s = new Shape();
@@ -40,10 +63,11 @@ function car() {
   s.pushed(body, 1.66, PAINT, { gloss: 0.6, grow: 0.95 }, 0.1);
   s.pushed([[-1.02, 1.07], [-0.64, 1.38], [-0.38, 1.42], [-0.06, 1.42], [-0.06, 1.05]], 1.7, "#0b0f0e", { gloss: 0.9, grow: 0.35 }, 0.02);
   s.pushed([[0.04, 1.05], [0.04, 1.42], [0.38, 1.42], [0.64, 1.36], [1.0, 1.04]], 1.7, "#0b0f0e", { gloss: 0.9, grow: 0.35 }, 0.02);
-  s.box(1.38, 0.5, 0.02, "#0b0f0e", { gloss: 0.9, grow: 0.3, at: [0, 1.235, 0.985], turn: [-0.86, 0, 0] });
-  s.box(1.34, 0.5, 0.02, "#0b0f0e", { gloss: 0.9, grow: 0.3, at: [0, 1.27, -0.965], turn: [0.86, 0, 0] });
+  s.box(1.38, 0.5, 0.02, "#0b0f0e", { gloss: 0.9, grow: 0.3, at: [0, 1.3, 1.035], turn: [-0.85, 0, 0] });
+  s.box(1.34, 0.46, 0.02, "#0b0f0e", { gloss: 0.9, grow: 0.3, at: [0, 1.335, -1.015], turn: [0.845, 0, 0] });
+  s.box(1.5, 0.13, 0.1, "#23262a", { gloss: 0.5, grow: 0.6, at: [0, 0.47, 2.19] }).box(1.5, 0.13, 0.1, "#23262a", { gloss: 0.5, grow: 0.6, at: [0, 0.47, -2.17] }).box(0.48, 0.11, 0.03, "#cfcab2", { grow: 0.6, at: [0, 0.66, -2.2] });
   for (const x of [-0.78, 0.78]) for (const z of [-1.34, 1.37]) s.tube(0.33, 0.33, 0.2, "#141414", { gloss: 0.1, grow: 0.6, at: [x, 0.32, z], turn: [0, 0, Math.PI / 2] }, 14).tube(0.17, 0.17, 0.215, "#5c5c58", { gloss: 0.6, grow: 0.5, at: [x, 0.32, z], turn: [0, 0, Math.PI / 2] }, 10);
-  for (const x of [-0.6, 0.6]) s.box(0.34, 0.13, 0.05, "#b9b7a4", { gloss: 0.9, grow: 0.2, at: [x, 0.72, 2.07] }).box(0.3, 0.13, 0.05, "#5a1510", { gloss: 0.7, grow: 0.2, at: [x, 0.78, -2.06] });
+  for (const x of [-0.6, 0.6]) s.box(0.34, 0.13, 0.05, "#b9b7a4", { gloss: 0.9, grow: 0.2, glow: 1, at: [x, 0.72, 2.15] }).box(0.3, 0.13, 0.05, "#5a1510", { gloss: 0.7, grow: 0.2, glow: 1, at: [x, 0.8, -2.14] });
   return s;
 }
 /** The same bus lies dead in the street and swims through it. */
@@ -199,10 +223,98 @@ function tallKelp() {
   return new Shape().add(g, [0.36, 0.33, 0.075], { through: 0.85, gloss: 0.2 });
 }
 
+/** A street tree: a trunk, some branches, and leaves on small cards. */
+function tree() {
+  const s = new Shape();
+  let a = 11;
+  const r = () => ((a = (a * 16807) % 2147483647) / 2147483647);
+  const bark = "#33281d";
+  s.bent([[0, -0.2, 0], [0.05, 1.3, 0.03], [-0.05, 2.7, 0.05], [0.03, 4.4, 0]], 0.13, bark, {}, 8, 7);
+  const crowns = [[0, 5.3, 0, 1.75], [1.25, 4.5, 0.35, 1.2], [-1.1, 4.7, 0.7, 1.25], [0.2, 4.4, -1.3, 1.2], [-0.55, 6.5, -0.35, 1.2], [0.7, 6.3, 0.6, 1.1], [0.1, 4.2, 1.35, 1.05]];
+  for (const [x, y, z] of crowns.slice(1)) s.bent([[0, Math.min(3.3, y - 1.5), 0], [x * 0.45, y - 0.75, z * 0.45], [x * 0.85, y - 0.1, z * 0.85]], 0.055, bark, {}, 5, 5);
+  const dark = new THREE.Color("#2f4a1e");
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  for (const [x, y, z, size] of crowns)
+    for (let i = 0, count = Math.round(size * size * 15); i < count; i++) {
+      const up = r() * 2 - 1;
+      const turn = r() * 6.283;
+      n.set(Math.sqrt(1 - up * up) * Math.cos(turn), up, Math.sqrt(1 - up * up) * Math.sin(turn));
+      v.set(x, y, z).addScaledVector(n, size * (0.55 + 0.45 * Math.cbrt(r())));
+      e1.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize();
+      e2.copy(n).add(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5)).cross(e1).normalize();
+      const half = 0.42 + r() * 0.24;
+      const first = s.position.length / 3;
+      const shade = 0.62 + 0.5 * (up * 0.5 + 0.5) + r() * 0.2;
+      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        s.position.push(v.x + (e1.x * p + e2.x * q) * half, v.y + (e1.y * p + e2.y * q) * half, v.z + (e1.z * p + e2.z * q) * half);
+        s.normal.push(n.x, n.y * 0.7 + 0.3, n.z);
+        s.color.push(dark.r * shade, dark.g * shade, dark.b * shade);
+        s.mat.push(p * 0.5 + 0.5, -1, q * 0.5 + 0.5, 0.6);
+      }
+      s.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+  return s;
+}
+
+/** A bush by the wall. */
+function bush() {
+  const s = new Shape();
+  let a = 29;
+  const r = () => ((a = (a * 16807) % 2147483647) / 2147483647);
+  const dark = new THREE.Color("#2b4a1d");
+  const [v, n, e1, e2] = [0, 0, 0, 0].map(() => new THREE.Vector3());
+  for (const [x, y, z, size] of [[0, 0.5, 0, 0.55], [0.5, 0.4, 0.1, 0.42], [-0.46, 0.38, -0.08, 0.44], [0.1, 0.85, -0.05, 0.36]])
+    for (let i = 0; i < 26; i++) {
+      const up = r() * 1.6 - 0.6;
+      const flat = Math.sqrt(Math.max(0, 1 - up * up));
+      const turn = r() * 6.283;
+      n.set(flat * Math.cos(turn), up, flat * Math.sin(turn));
+      v.set(x, y, z).addScaledVector(n, size * (0.6 + 0.4 * r()));
+      e1.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize();
+      e2.copy(n).add(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5)).cross(e1).normalize();
+      const half = 0.15 + r() * 0.1;
+      const first = s.position.length / 3;
+      const shade = 0.55 + 0.5 * (up * 0.5 + 0.5) + r() * 0.2;
+      for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        s.position.push(v.x + (e1.x * p + e2.x * q) * half, Math.max(0, v.y + (e1.y * p + e2.y * q) * half), v.z + (e1.z * p + e2.z * q) * half);
+        s.normal.push(n.x, n.y * 0.7 + 0.3, n.z);
+        s.color.push(dark.r * shade, dark.g * shade, dark.b * shade);
+        s.mat.push(p * 0.5 + 0.5, -1, q * 0.5 + 0.5, 0.6);
+      }
+      s.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+  return s;
+}
+
+/** A tuft of grass: a few bent blades. */
+function tuft() {
+  const s = new Shape();
+  let a = 5;
+  const r = () => ((a = (a * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 16; i++) {
+    const [x, z, turn, high, lean] = [(r() - 0.5) * 0.7, (r() - 0.5) * 0.7, r() * 6.283, 0.05 + r() * r() * 0.19, 0.02 + r() * 0.08];
+    const [c, q, wide] = [Math.cos(turn), Math.sin(turn), 0.011 + r() * 0.007];
+    const first = s.position.length / 3;
+    const tone = 0.75 + r() * 0.5;
+    for (const [e, h, l, w] of [[-1, 0, 0, 1], [1, 0, 0, 1], [-1, 0.6, 0.35, 0.75], [1, 0.6, 0.35, 0.75], [0, 1, 1, 0]]) {
+      s.position.push(x + c * wide * w * e - q * lean * l, high * h, z + q * wide * w * e + c * lean * l);
+      s.normal.push(-q * 0.35, 0.9, c * 0.35);
+      s.color.push(0.17 * tone * (0.8 + h), 0.25 * tone * (0.8 + h), 0.075 * tone * (0.8 + h));
+      s.mat.push(0.08, 0, 0, 0.6);
+    }
+    s.index.push(first, first + 1, first + 2, first + 1, first + 3, first + 2, first + 2, first + 3, first + 4);
+  }
+  return s;
+}
+
 /** Shows only the things near the player, from lists of many thousands. */
 export class Scatter {
-  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide } = {}) {
+  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide, ground = false, leaf = false, when = "" } = {}) {
     this.list = list;
+    this.when = when;
     this.radius = radius;
     this.most = Math.min(most, Math.max(1, list.length / 8));
     const base = shape.geometry();
@@ -214,7 +326,7 @@ export class Scatter {
     g.setAttribute("iPlace", this.place);
     g.setAttribute("iShape", this.shape);
     g.instanceCount = 0;
-    const { picture, shadow } = solidMaterial({ many: true, move, side, fade: true });
+    const { picture, shadow } = solidMaterial({ many: true, move, side, fade: true, ground, leaf });
     this.mesh = new THREE.Mesh(g, picture);
     this.mesh.userData.shadow = shadow;
     this.mesh.frustumCulled = false;
@@ -252,7 +364,6 @@ export class Scatter {
     this.place.needsUpdate = true;
     this.shape.needsUpdate = true;
     this.mesh.geometry.instanceCount = count;
-    this.mesh.visible = count > 0;
   }
   dispose() {
     this.mesh.geometry.dispose();
@@ -267,24 +378,29 @@ const pick = (list, want) => {
   return new Float32Array(out);
 };
 
+/** What stands about in the town. Some of it only grew or fell down in the three hundred years, some of it is gone since. */
 export function makeLoose(loose, amount = 1) {
   const two = THREE.DoubleSide;
+  const ground = true;
   return [
-    new Scatter(lamp(), loose.lamps, { move: lean, radius: 130, most: 220 }),
-    new Scatter(car(), loose.cars, { move: paint, radius: 105, most: 130 }),
-    new Scatter(bus("#0b0f0e", 0), loose.buses, { move: paint, radius: 140, most: 8 }),
-    new Scatter(bin(), loose.bins, { move: lean, radius: 60, most: 60 }),
-    new Scatter(post(), loose.posts, { move: stay, radius: 70, most: 20 }),
-    new Scatter(bike(), loose.bikes, { move: lean, radius: 50, most: 70 }),
-    new Scatter(stop(), loose.stops, { move: lean, radius: 80, most: 30 }),
+    new Scatter(lamp(), loose.lamps, { move: lampLean, radius: 130, most: 220, ground }),
+    new Scatter(car(), loose.cars, { move: paint, radius: 105, most: 130, ground }),
+    new Scatter(bus("#0b0f0e", 0), loose.buses, { move: paint, radius: 140, most: 8, ground }),
+    new Scatter(bin(), loose.bins, { move: lean, radius: 60, most: 60, ground }),
+    new Scatter(post(), loose.posts, { move: stay, radius: 70, most: 20, ground }),
+    new Scatter(bike(), loose.bikes, { move: lean, radius: 50, most: 70, ground }),
+    new Scatter(stop(), loose.stops, { move: lean, radius: 80, most: 30, ground }),
     new Scatter(chimney(), loose.chimneys, { move: stay, radius: 120, most: 260 }),
     new Scatter(vent(), loose.vents, { move: stay, radius: 120, most: 500 }),
     new Scatter(tank(), loose.tanks, { move: lean, radius: 150, most: 60 }),
     new Scatter(vane(), loose.vanes, { move: stay, radius: 170, most: 16 }),
     new Scatter(moon(), loose.moons, { move: stay, radius: 170, most: 40 }),
-    new Scatter(rock(), loose.rubble, { move: stay, radius: 80, most: 500 }),
-    new Scatter(coral(), loose.coral, { move: coralColor, radius: 46, most: Math.round(130 * amount) }),
-    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: sway, radius: 52, most: Math.round(700 * amount), side: two, cast: false }),
-    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: sway, radius: 84, most: Math.round(620 * amount), side: two }),
+    new Scatter(rock(), loose.rubble, { move: stay, radius: 80, most: 500, when: "later" }),
+    new Scatter(coral(), loose.coral, { move: coralColor, radius: 46, most: Math.round(130 * amount), when: "later" }),
+    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: sway, radius: 52, most: Math.round(700 * amount), side: two, cast: false, when: "later" }),
+    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: sway, radius: 84, most: Math.round(620 * amount), side: two, when: "later" }),
+    new Scatter(tree(), loose.trees, { move: leafy, radius: 170, most: Math.round(230 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
+    new Scatter(bush(), loose.bushes, { move: leafy, radius: 90, most: Math.round(160 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
+    new Scatter(tuft(), loose.tufts, { move: leafy, radius: 26, most: Math.round(3600 * amount), side: two, cast: false, ground, when: "then" }),
   ];
 }

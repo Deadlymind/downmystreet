@@ -4,13 +4,17 @@ import { inside } from "../map/shape.js";
 import { Pipeline } from "../render/pipeline.js";
 import { makeBackdrop, makeCaustic, makeNoise, SEA, shared } from "../render/water.js";
 import { NightBus } from "../world/creature.js";
+import { Boats, makeSpray } from "../world/evening.js";
 import { Chain, Find } from "../world/finds.js";
 import { Jellies, makeSnow, Shoals, Whale } from "../world/life.js";
+import { filmHouses, houseMaterials, sandMaterial, streetMaterial } from "../world/materials.js";
+import { makeLoose } from "../world/props.js";
 import { Signs } from "../world/signs.js";
 import { Submarine } from "../world/sub.js";
-import { Surface, waveAt } from "../world/surface.js";
+import { makeOcean, ROOMS, Surface, waveAt } from "../world/surface.js";
 import { TownView } from "../world/town-view.js";
 import { Solid } from "./collide.js";
+import { Film } from "./film.js";
 import { Hud } from "./hud.js";
 import { Input } from "./input.js";
 import { Pilot } from "./pilot.js";
@@ -48,7 +52,7 @@ export class Game {
     this.bus = new NightBus();
     this.chain = new Chain();
     this.surface = new Surface();
-    this.scene.add(makeBackdrop(), this.surface.group, this.snow, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group);
+    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group);
     this.input = new Input(canvas);
     this.pilot = new Pilot(this.sub, this.camera);
     this.hud = new Hud();
@@ -81,6 +85,38 @@ export class Game {
     this.spare = new THREE.Vector3();
   }
 
+  /** Browsers need some seconds to build the big shaders. That starts as soon as the title stands, while somebody is still typing an address. */
+  warm() {
+    const scene = new THREE.Scene();
+    // Walls and streets bring their own normals under another name, the ground has the usual ones. A shader is made for one or the other.
+    const walls = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    const ground = walls.clone().setAttribute("normal", walls.attributes.position);
+    for (const material of [houseMaterials().picture, filmHouses(), streetMaterial(), streetMaterial(true)]) scene.add(new THREE.Mesh(walls, material));
+    for (const material of [sandMaterial(), sandMaterial(true)]) scene.add(new THREE.Mesh(ground, material));
+    const nothing = new Proxy({}, { get: () => new Float32Array(0) });
+    scene.add(...makeLoose(nothing).map((one) => one.mesh), makeOcean(true), makeSpray(1), new Boats([{ x: 0, z: 0, turn: 0 }]).mesh);
+    // It is kept: as long as one thing uses a shader, the browser does not throw it away.
+    this.warmScene = scene;
+    this.renderer.compile(scene, this.camera);
+  }
+
+  /** Waits until every shader of this town is built, so neither the evening nor the first dive begins with a frozen picture. */
+  async prepare() {
+    const { renderer, scene, camera, pipe, view } = this;
+    const shadows = new THREE.Scene().add(new THREE.Mesh(pipe.quad.geometry, pipe.blur));
+    for (const mesh of this.casters()) shadows.add(new THREE.Mesh(mesh.geometry, mesh.userData.shadow));
+    view.young(true);
+    const evening = renderer.compileAsync(scene, camera);
+    view.young(false);
+    await Promise.all([evening, renderer.compileAsync(scene, camera), renderer.compileAsync(shadows, camera)]);
+  }
+
+  /** Everything that throws a shadow in the light of the lamp. */
+  casters() {
+    const { view, signs, chain, whale, bus, targets } = this;
+    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...targets.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
+  }
+
   /** Puts the buoy, the village and the evening around a place. */
   anchor(x, z, turn) {
     this.surface.above.position.set(x, SEA, z);
@@ -95,14 +131,15 @@ export class Game {
     this.worker?.terminate();
     const worker = (this.worker = new Worker(new URL("../map/worker.js", import.meta.url), { type: "module" }));
     return new Promise((done, fail) => {
-      worker.onmessage = ({ data }) => {
+      worker.onmessage = async ({ data }) => {
         if (id !== this.job) return;
         if (data.step === "map" || data.step === "build") onStep?.(data);
         else if (data.step === "failed") fail(new Error(data.message));
         else {
           worker.terminate();
           this.settle(place, data.town, data.world);
-          done(data.town);
+          await this.prepare().catch(() => {});
+          if (id === this.job) done(data.town);
         }
       };
       worker.onerror = (event) => {
@@ -197,7 +234,6 @@ export class Game {
       if (score < best.score) best = { score, turn };
     }
     this.anchor(gate.x, gate.z, best.turn);
-    this.renderer.compile?.(this.scene, this.camera);
     this.drop?.();
     this.drop = null;
     // Boat and camera move to the new buoy at once, not with the next picture.
@@ -222,6 +258,29 @@ export class Game {
         best = { x: node.x - dx * back, z: node.z - dz * back, y, dx, dz, long: ahead + back, shift: 0 };
       }
     return best && best.long > 120 ? best : null;
+  }
+
+  /** Shows how the sea came to this street. */
+  watch() {
+    if (!this.town || this.mode !== "title") return;
+    this.film = new Film(this);
+    this.mode = "film";
+    this.modeTime = 0;
+    this.retune();
+    this.onMode?.("film");
+  }
+  /** The film is over, or somebody has seen enough. */
+  cut() {
+    if (this.mode !== "film") return;
+    const early = this.film.t < this.film.end - 0.1;
+    this.film.close();
+    this.film = null;
+    this.mode = "title";
+    this.modeTime = 0;
+    if (early) this.fade = 0;
+    this.pipe.wet = 0;
+    this.retune();
+    this.onMode?.("ready");
   }
 
   /** The name on the buoy turns over like a page. */
@@ -397,7 +456,7 @@ export class Game {
     this.mode = "end";
     this.modeTime = 0;
     this.from = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() };
-    this.surface.light(4);
+    this.surface.light(ROOMS);
     this.sound.deliver(3);
     this.fit();
     this.after(1.6, () => this.say(TALK.end));
@@ -417,6 +476,7 @@ export class Game {
 
   leave() {
     this.job++;
+    if (this.film) this.cut();
     this.steps = [];
     this.input.release();
     this.input.on = false;
@@ -627,13 +687,16 @@ export class Game {
       points[i].set(x, y, z, reach);
       colors[i].set(r, gr, b);
     };
+    if (this.film) return this.film.lights(set);
     if (!this.under) {
       set(0, g.x, g.y + 1.1, g.z, 7, 0.5, 0.33, 0.16);
       const lamp = surface.buoy.localToWorld(this.spare.set(0, 4.05, 0.95));
       set(1, lamp.x, lamp.y, lamp.z, 7.5, 2.6, 1.75, 0.95);
+      // Four of the lit rooms throw their light on the water, the near ones first.
+      const rooms = [0, 2, 1, 3, 4, 5, 6].filter((room) => surface.lit[room] > 0.01);
       for (let i = 0; i < 4; i++) {
-        const at = surface.roomAt(i, this.spare);
-        const k = surface.lit[i] * 2.1;
+        const at = surface.roomAt(rooms[i] ?? 0, this.spare);
+        const k = i < rooms.length ? surface.lit[rooms[i]] * 2.1 : 0;
         set(2 + i, at.x, at.y, at.z, 13, k, k * 0.55, k * 0.22);
       }
       return;
@@ -674,6 +737,7 @@ export class Game {
     camera.updateMatrixWorld();
     this.snow.material.uniforms.uScale.value = h;
     shared.uTime.value = this.time;
+    shared.uSkyTime.value = this.time + (this.skyAhead ?? 0);
     shared.uCam.value.copy(camera.position);
     shared.uUnder.value = this.under ? 1 : 0;
     const { under } = this;
@@ -692,12 +756,21 @@ export class Game {
     pipe.exposure = under ? 1.25 : 1.0;
     pipe.shafts = 0.42 + 1.5 * Math.exp(-Math.max(0, deep) / 20);
     pipe.fade = this.fade;
-    const casters = [];
-    if (under && view) casters.push(...view.casters, ...signs.casters, ...this.chain.casters, this.whale.mesh, this.bus.mesh, ...this.targets.filter((one) => one.state === "waiting").map((one) => one.find.mesh));
-    pipe.render(this.scene, camera, casters);
+    const { film, surface } = this;
+    if (film) {
+      const { uniforms } = surface.tide.material;
+      uniforms.uMirrorOn.value = film.mirror;
+      film.spray.material.uniforms.uScale.value = h;
+      if (film.mirror > 0.01) {
+        surface.tide.visible = false;
+        uniforms.uMirror.value = pipe.reflect(this.scene, camera, Math.max(0.12, film.level));
+        uniforms.uMirrorMat.value.copy(pipe.mirrorMat);
+        surface.tide.visible = true;
+      }
+    }
+    pipe.render(this.scene, camera, under && view ? this.casters() : []);
   }
 
-  /** Finds a picture size this computer can draw smoothly. */
   /** Looks for the sharpest picture that still moves smoothly on this computer. */
   tune(ms) {
     const most = Math.min(devicePixelRatio || 1, this.touch ? 1.6 : 1.5, Math.sqrt((this.touch ? 1.3e6 : 3.2e6) / Math.max(1, innerWidth * innerHeight)));
@@ -766,10 +839,18 @@ export class Game {
     this.fade += (this.fadeTo - this.fade) * ease(2.6, dt);
     let above = null;
 
-    if (this.mode === "title") {
-      above = this.shot("title");
+    if (this.mode === "film") {
+      above = this.film.step(dt);
+      if (above.over) {
+        this.cut();
+        above = this.shot("title");
+      }
+    }
+    if (this.mode === "title" || this.mode === "film") {
+      above ??= this.shot("title");
       if (this.camera.aspect < 0.85) this.berth(-1.6, 4.6, Math.PI - 0.8);
       else this.berth(2.7, 2.3, Math.PI - 0.7);
+      if (this.film) this.sub.group.position.y += this.surface.lift * 0.6;
     } else if (this.mode === "sink") {
       const k = clamp(this.modeTime / 5.2, 0, 1);
       pilot.v.y = -3 * smooth(clamp((this.modeTime - 1.3) / 1.7, 0, 1)) - 0.12;
@@ -815,7 +896,7 @@ export class Game {
       camera.quaternion.copy(above.q);
     }
     camera.updateMatrixWorld();
-    const under = camera.position.y < SEA + waveAt(camera.position.x, camera.position.z, this.time);
+    const under = !this.film && camera.position.y < SEA + waveAt(camera.position.x, camera.position.z, this.time);
     if (under !== this.under) {
       this.under = under;
       pipe.wet = this.calm ? 0.25 : 1;
@@ -837,7 +918,7 @@ export class Game {
       whale.update(this.time, at.x, at.y, at.z);
     }
     const far = this.stalker?.far ?? 999;
-    this.sound.update({ under: this.under, thrust: pilot.thrust, beast: this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", layers: Math.max(this.delivered ?? 0, 0) });
+    this.sound.update({ under: this.under, thrust: pilot.thrust, beast: this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", layers: this.film ? 0 : Math.max(this.delivered ?? 0, 0), film: this.film?.sound });
     this.hud.update(this.time, (text) => this.sound.voice(text));
   }
 
@@ -851,6 +932,7 @@ export class Game {
       const dt = Math.min(0.05, ms / 1000);
       if (!this.paused) this.step(dt);
       this.draw(this.paused ? 0 : dt);
+      if (!this.warmScene) this.warm();
     });
   }
 }
