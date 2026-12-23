@@ -37,7 +37,7 @@ jobs:
 
       - name: Pack the game
         run: |
-          tar -czf site.tar.gz index.html style.css icon.svg share.jpg fonts vendor src
+          tar -czf site.tar.gz index.html 404.html style.css icon.svg share.jpg fonts vendor src
           sha256sum site.tar.gz | cut -d' ' -f1 > site.sha256
 
       # The archive goes up before its checksum: the server reads the checksum
