@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Down My Street</title>
+<meta name="description" content="Dive to your own town, three hundred years after the sea covered it. A free game in your browser, built from the real map.">
+<meta name="theme-color" content="#0b1826">
+<link rel="canonical" href="https://downmystreet.deadlymind.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://downmystreet.deadlymind.com/">
+<meta property="og:title" content="Down My Street">
+<meta property="og:description" content="Dive to your own town, three hundred years after the sea covered it. A free game in your browser, built from the real map.">
+<meta property="og:image" content="https://downmystreet.deadlymind.com/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small submarine shines its lamp on a drowned church tower. A whale and her calf swim above it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/alumni-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-next-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="title">
+<canvas id="sea" aria-label="The game"></canvas>
+
+<main id="start">
+  <h1>Down My Street</h1>
+  <p class="lead">The sea has covered your town for three hundred years. Take the little submarine down and find your own house.</p>
+  <form id="ask" autocomplete="off">
+    <label for="address">Your address, or any town</label>
+    <div class="plate"><input id="address" name="address" type="text" enterkeyhint="search" maxlength="120" spellcheck="false" autocomplete="off" required><button type="submit">Find it</button></div>
+  </form>
+  <div id="answers" role="group" aria-label="Places"></div>
+  <p id="note" role="status"></p>
+</main>
+
+<section id="ready" hidden>
+  <p class="lead" id="depth-line"></p>
+  <div class="row"><button id="dive" class="enamel" type="button">Dive</button><button id="elsewhere" class="plain" type="button">Somewhere else</button></div>
+</section>
+
+<div id="hud" hidden>
+  <div id="street" class="sign" aria-live="off"><span></span></div>
+  <div id="air" role="meter" aria-label="Air" aria-valuemin="0" aria-valuemax="100"><ol></ol><div class="sign small" id="deep"></div></div>
+  <ul id="goals"></ul>
+  <div id="marks" aria-hidden="true"></div>
+  <svg id="hold" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"></circle><circle cx="40" cy="40" r="34" pathLength="100"></circle></svg>
+  <p id="tip" role="status"></p>
+  <div id="touch"><button id="t-ping" type="button" aria-label="Sonar"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="2.6"></circle><path d="M9.6 22.4a9 9 0 0 1 0-12.8M22.4 9.6a9 9 0 0 1 0 12.8M5.4 26.6a15 15 0 0 1 0-21.2M26.6 5.4a15 15 0 0 1 0 21.2"></path></svg></button><button id="t-lamp" type="button" aria-label="Lamp" aria-pressed="true"><svg viewBox="0 0 32 32"><path d="M12 4h8v5l5 9H7l5-9zM11 22l-2 6M16 22v7M21 22l2 6"></path></svg></button></div>
+  <button id="t-menu" type="button" aria-label="Pause"><svg viewBox="0 0 32 32"><path d="M11 8v16M21 8v16"></path></svg></button>
+</div>
+
+<div id="radio" role="status" aria-live="polite" hidden><b>Mara</b><span></span></div>
+
+<section id="card" hidden aria-labelledby="card-title"><h2 id="card-title"></h2><p id="card-text"></p><div class="row" id="card-row"></div></section>
+
+<dialog id="menu" aria-labelledby="menu-title">
+  <h2 id="menu-title">Paused</h2>
+  <dl>
+    <div><dt>Swim</dt><dd class="for-mouse">Hold the mouse button and point, or use W, A, S, D</dd><dd class="for-touch">Hold a finger where you want to go</dd></div>
+    <div class="for-mouse"><dt>Up and down</dt><dd>E and Q</dd></div>
+    <div class="for-mouse"><dt>Sonar</dt><dd>Space</dd></div>
+    <div class="for-mouse"><dt>Lamp</dt><dd>F</dd></div>
+    <div class="for-mouse"><dt>Take a picture</dt><dd>P</dd></div>
+  </dl>
+  <div class="row"><button id="go-on" class="enamel" type="button">Keep diving</button><button id="hush" class="plain" type="button" aria-pressed="false">Turn sound off</button><button id="leave" class="plain" type="button">Somewhere else</button></div>
+</dialog>
+
+<footer id="credits">
+  <p>Map: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. Your address goes to OpenStreetMap’s search to be found. This game stores nothing.</p>
+</footer>
+<noscript><p class="lead">This game needs JavaScript.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
