@@ -3,6 +3,7 @@
 import { areaOf, boundsOf, boxOf, centreOf, cutLine, cutRing, dice, distanceTo, Grid, hash, inside, nearestOn, tidy } from "./shape.js";
 import { raiseChurches } from "./church.js";
 import { loadTile, metresAt, tilesAround, toWorld, ZOOM } from "./tiles.js";
+import { frontOf } from "../world/rooms.js";
 
 export const REACH = 600;
 const LAYERS = ["building", "transportation", "transportation_name", "poi", "landcover", "landuse", "park", "water", "place", "housenumber"];
@@ -285,7 +286,8 @@ export function buildTown(tiles, { lat, lon }) {
       house.eaves = house.height;
       house.top = house.height;
     }
-    house.floor = 2.85 + hash(house.seed * 23.3) * 0.55;
+    // A very low house has low rooms: without that it would have neither a door nor a window.
+    house.floor = Math.min(2.85 + hash(house.seed * 23.3) * 0.55, Math.max(2.2, house.eaves + 0.2));
     // Three centuries of salt water: some have lost their upper floors.
     const worn = hash(house.seed * 41.9);
     house.ruin = !pitched && !house.base && house.height > 6.5 && worn < 0.24 ? house.height * (0.5 + hash(house.seed * 3.9) * 0.32) : 0;
@@ -576,6 +578,9 @@ export function buildTown(tiles, { lat, lon }) {
     if (gate) break;
   }
   if (!gate) gate = onRoof(home);
+  // Where the front door is, if there is one.
+  gate.front = gate.roof || home.holy ? null : frontOf(home, gate);
+  const doorstep = gate.front ?? { x: gate.wx, z: gate.wz };
   for (const name of ["cars", "bikes", "bins"]) things[name] = things[name].filter((one) => Math.hypot(one.x - gate.x, one.z - gate.z) > 5);
 
   for (const list of [things.lamps, things.cars]) list.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
@@ -703,7 +708,7 @@ export function buildTown(tiles, { lat, lon }) {
     }
   }
   // Nothing stands on top of what you came for.
-  const spots = [[gate.x, gate.z, 3.6], [gate.wx + gate.nx * 1.5, gate.wz + gate.nz * 1.5, 3], ...finds.map((find) => [find.x, find.z, 3])];
+  const spots = [[gate.x, gate.z, 3.6], [doorstep.x + gate.nx * 1.5, doorstep.z + gate.nz * 1.5, 3], ...finds.map((find) => [find.x, find.z, 3])];
   const apart = (one) => spots.every(([x, z, r]) => Math.hypot(one.x - x, one.z - z) > r);
   for (const [name, list] of Object.entries(things)) things[name] = list.filter(apart);
   const freeCorners = corners.filter(apart);

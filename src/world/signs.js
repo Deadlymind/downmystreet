@@ -130,7 +130,7 @@ export class Boards {
 }
 
 export function boardMaterial(texture, own = {}) {
-  const uniforms = uniformsWith({ uAtlas: { value: texture }, uWear: { value: 1 }, ...own });
+  const uniforms = uniformsWith({ uAtlas: { value: texture }, uWear: { value: 1 }, uBulb: { value: 0 }, ...own });
   const vertexShader = /* glsl */ `
     attribute vec4 aBox; attribute vec2 aKind; varying vec3 vPos, vNor; varying vec2 vUv, vKind; varying vec4 vBox;
     void main(){ vec4 w=modelMatrix*vec4(position,1.); vPos=w.xyz; vNor=normalize(mat3(modelMatrix)*normal); vUv=uv; vBox=aBox; vKind=aKind; gl_Position=projectionMatrix*viewMatrix*w; }`;
@@ -139,7 +139,7 @@ export function boardMaterial(texture, own = {}) {
     vertexShader,
     fragmentShader: /* glsl */ `
       ${waterGlsl}
-      uniform sampler2D uAtlas; uniform float uWear; varying vec3 vPos, vNor; varying vec2 vUv, vKind; varying vec4 vBox;
+      uniform sampler2D uAtlas; uniform float uWear, uBulb; varying vec3 vPos, vNor; varying vec2 vUv, vKind; varying vec4 vBox;
       void main(){
         // No sign between the player and the submarine.
         if(clearOf(vPos,.9+uPeek*2.,2.4+uPeek*3.)<hash2(floor(gl_FragCoord.xy))) discard;
@@ -159,6 +159,8 @@ export function boardMaterial(texture, own = {}) {
         vec3 lit=shine(c,n,vPos,gloss,0.);
         // On that evening the shops still had their signs lit.
         if(uAge<.1&&vKind.y>.5&&vKind.y<1.5) lit+=c*vec3(1.,.80,.55)*1.15*step(flood(vPos.xz),vPos.y-2.2);
+        // A small lamp of its own, right above it.
+        lit+=c*vec3(1.,.74,.44)*uBulb*(.35+.9*pow(clamp(vBox.y/vBox.w,0.,1.),1.5))*exp(-pow((vBox.x/vBox.z-.5)*1.7,2.));
         vec3 color=submerge(lit,vPos);
         // Names light up when the sound has passed over them.
         if(uPing.w<9.){ float behind=uPing.w*78.-length(vPos-uPing.xyz); float a=smoothstep(0.,5.,behind)*exp(-behind/210.)*smoothstep(9.,5.,uPing.w); color+=mix(vec3(.22,1.,.80),c*1.6,.25)*bright*a*.85*exp(-length(vPos-uCam)*.008); }

@@ -2,10 +2,13 @@
 import * as THREE from "../../vendor/three.module.min.js";
 import { inside } from "../map/shape.js";
 import { Pipeline } from "../render/pipeline.js";
+import { roomBeams } from "../render/roomlight.js";
 import { makeBackdrop, makeCaustic, makeNoise, SEA, shared } from "../render/water.js";
 import { NightBus } from "../world/creature.js";
+import { paintDrawing } from "../world/drawing.js";
 import { Boats, makeSpray } from "../world/evening.js";
 import { Chain, Find } from "../world/finds.js";
+import { Inside } from "../world/inside.js";
 import { Jellies, makeSnow, Shoals, Sparks, Whale } from "../world/life.js";
 import { filmHouses, houseMaterials, sandMaterial, streetMaterial } from "../world/materials.js";
 import { makeLoose } from "../world/props.js";
@@ -22,7 +25,8 @@ import { postcard } from "./postcard.js";
 import { forget, idOf, keep, kept } from "./save.js";
 import { Sound } from "./sound.js";
 import { Stalker } from "./stalker.js";
-import { count, FITTED, FOUND, FOUND_IN, listed, TALK, upper } from "./words.js";
+import { Visit } from "./visit.js";
+import { count, FITTED, FOUND, FOUND_IN, HOUSE, listed, TALK, upper } from "./words.js";
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -88,9 +92,13 @@ export class Game {
     this.input.key("KeyP", () => this.picture());
     this.input.key("Escape", () => this.onMenu?.());
     this.input.key("KeyM", () => this.onHush?.());
+    this.input.key("KeyB", () => this.visit?.leave());
     this.anchor(0, 0, 0);
     this.surface.write(NAME);
     this.spare = new THREE.Vector3();
+    this.doorstep = new THREE.Vector3();
+    // The rooms of the house, and whoever swims through them.
+    this.rooms = this.visit = null;
   }
 
   /** Browsers need some seconds to build the big shaders. That starts as soon as the title stands, while somebody is still typing an address. */
@@ -138,16 +146,21 @@ export class Game {
     const id = ++this.job;
     this.worker?.terminate();
     const worker = (this.worker = new Worker(new URL("../map/worker.js", import.meta.url), { type: "module" }));
+    let ready = null;
     return new Promise((done, fail) => {
       worker.onmessage = async ({ data }) => {
         if (id !== this.job) return;
         if (data.step === "map" || data.step === "build") onStep?.(data);
         else if (data.step === "failed") fail(new Error(data.message));
-        else {
-          worker.terminate();
+        else if (data.step === "done") {
           this.settle(place, data.town, data.world);
-          await this.prepare().catch(() => {});
+          ready = this.prepare().catch(() => {});
+          await ready;
           if (id === this.job) done(data.town);
+        } else {
+          worker.terminate();
+          await ready;
+          if (data.plan && id === this.job) this.furnish(data, id).catch((error) => console.warn(error));
         }
       };
       worker.onerror = (event) => {
@@ -158,7 +171,97 @@ export class Game {
     });
   }
 
+  /** Builds the rooms of the house in the background, in small steps, so the picture on the screen never waits for them. */
+  async furnish({ plan, fit, paper }, id) {
+    const { renderer, camera, pipe, town } = this;
+    const gone = () => id !== this.job;
+    // The film of the evening comes first: nothing may make it stumble.
+    const rest = async () => {
+      do await new Promise((go) => setTimeout(go, this.mode === "film" ? 200 : 40));
+      while (this.mode === "film" && !gone());
+    };
+    await rest();
+    if (gone()) return;
+    const rooms = await Inside.build(plan, fit, rest);
+    const drawing = document.createElement("canvas");
+    if (paper) {
+      [drawing.width, drawing.height] = [paper.width, paper.height];
+      drawing.getContext("2d").drawImage(paper, 0, 0);
+      paper.close();
+    } else paintDrawing(drawing, { home: town.home, front: town.gate.front });
+    rooms.tin.show(drawing);
+    await rest();
+    if (gone()) return rooms.dispose();
+    this.beams ??= roomBeams(pipe);
+    const stage = new THREE.Scene().add(rooms.group);
+    const all = [];
+    rooms.group.traverse((mesh) => mesh.isMesh && all.push(mesh));
+    const shown = all.map((mesh) => mesh.visible);
+    const dress = (what) => rooms.casters.forEach((mesh) => (mesh.material = mesh.userData[what]));
+    for (const mesh of rooms.casters) mesh.userData.picture = mesh.material;
+    // One shader after the other: all of them together would hold up the picture.
+    const ready = async (list) => {
+      for (const mesh of list) {
+        if (gone()) return;
+        const before = renderer.info.programs.length;
+        await renderer.compileAsync(mesh, camera, stage);
+        if (renderer.info.programs.length > before) await rest();
+      }
+    };
+    await ready([...all, new THREE.Mesh(pipe.quad.geometry, this.beams)]);
+    dress("shadow");
+    await ready(rooms.casters);
+    dress("picture");
+    // Every part is drawn once where nobody sees it. So the door opens without a hitch later.
+    const small = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
+    const eye = new THREE.PerspectiveCamera(100, 1, 0.05, 60);
+    rooms.toTown(0, 1.5, -2, eye.position);
+    eye.lookAt(rooms.toTown(0, 1.8, 4));
+    rooms.group.updateMatrixWorld();
+    const once = (scene) => {
+      const before = renderer.autoClear;
+      renderer.autoClear = true;
+      renderer.setRenderTarget(small);
+      renderer.render(scene, eye);
+      renderer.setRenderTarget(null);
+      renderer.autoClear = before;
+    };
+    for (const mesh of all) {
+      if (gone()) break;
+      rooms.enter();
+      for (const other of all) other.visible = other === mesh;
+      once(stage);
+      if (mesh.userData.shadow) {
+        mesh.material = mesh.userData.shadow;
+        once(stage);
+        mesh.material = mesh.userData.picture;
+      }
+      await rest();
+    }
+    all.forEach((mesh, i) => (mesh.visible = shown[i]));
+    if (!gone()) pipe.draw(this.beams, small);
+    renderer.setRenderTarget(null);
+    small.dispose();
+    if (gone()) return rooms.dispose();
+    rooms.group.visible = false;
+    this.scene.add(rooms.group);
+    this.rooms = rooms;
+    this.hang();
+  }
+  /** Once somebody has brought it home, the child's drawing hangs on the wall of a hut. */
+  hang() {
+    this.surface.hang(this.drawing === "home" ? this.rooms?.tin.canvas : null);
+  }
+
   clear() {
+    this.visit?.close();
+    this.visit = null;
+    const { rooms } = this;
+    if (rooms) {
+      this.scene.remove(rooms.group);
+      rooms.dispose();
+      this.rooms = null;
+    }
     if (this.view) {
       const { view, signs, things } = this;
       for (const mesh of [view.group, signs.group, ...things.map((one) => one.find.mesh)]) this.scene.remove(mesh);
@@ -255,7 +358,12 @@ export class Game {
     const { surface, targets, said } = this;
     this.stalker = new Stalker(this.bus, this.town, this.solid, (x, z) => this.view.groundAt(x, z));
     this.delivered = this.dives = this.showAt = 0;
-    this.met = this.taught = false;
+    this.met = this.taught = this.been = false;
+    // The child's drawing: "" in its tin box, then "basket", then "home".
+    this.drawing = "";
+    this.askAt = this.doorAt = this.doorHold = 0;
+    this.doorFree = true;
+    this.doorFar = 999;
     this.calmCar();
     said.clear();
     this.steps = [];
@@ -285,12 +393,14 @@ export class Game {
         home(one);
         missing--;
       }
-      for (const key of ["met", "taught", "dives"]) this[key] = before[key];
+      for (const key of ["met", "taught", "dives", "been"]) this[key] = before[key];
+      this.drawing = before.drawing ? "home" : "";
       for (const key of ["dark", "roof", "jar", "ping", "move", "moved", "photo"]) said.add(key);
       if (this.met) said.add("dark2");
       if (this.taught) said.add("car");
       if (this.done) surface.light(ROOMS);
     }
+    this.hang();
     this.reveal();
     this.fit();
     this.airLeft = this.airMax;
@@ -306,9 +416,9 @@ export class Game {
     this.begin();
   }
   save(bring = []) {
-    const { place, town, guest, met, taught, dives } = this;
+    const { place, town, guest, met, taught, dives, been } = this;
     const home = this.targets.filter((one) => one.state === "home" || bring.includes(one)).map(keyOf);
-    if (home.length) keep({ id: idOf(place), lat: place.lat, lon: place.lon, title: place.title, sign: place.sign ?? "", detail: place.detail ?? "", town: place.town || town.town, name: this.name, home, of: this.targets.length, guest, met, taught, dives });
+    if (home.length) keep({ id: idOf(place), lat: place.lat, lon: place.lon, title: place.title, sign: place.sign ?? "", detail: place.detail ?? "", town: place.town || town.town, name: this.name, home, of: this.targets.length, guest, met, taught, dives, been, drawing: this.drawing === "home" });
   }
 
   /** The bottle with a letter, if there is one, and everything people on the rafts ask for. */
@@ -471,6 +581,7 @@ export class Game {
     this.pilot.lampPower = 0;
     this.pilot.lampOn = true;
     this.airLeft = this.airMax;
+    this.doorFree = true;
     if (!this.done) this.dives++;
     this.input.release();
     this.moved = 0;
@@ -575,16 +686,17 @@ export class Game {
     if (lure.t > 31) this.calmCar();
   }
   toggleLamp() {
-    if (this.mode !== "dive" || this.dead > 0) return;
+    if (this.visit ? this.visit.phase !== "swim" : this.mode !== "dive" || this.dead > 0) return;
     this.pilot.lampOn = !this.pilot.lampOn;
     this.sound.lamp(this.pilot.lampOn);
     this.onLamp?.(this.pilot.lampOn);
   }
 
   async picture() {
-    if (!this.town || !["dive", "end", "surface"].includes(this.mode)) return;
+    if (!this.town || !["dive", "inside", "end", "surface"].includes(this.mode)) return;
     this.draw(0);
-    const line = this.mode === "dive" ? `${Math.max(1, Math.round(SEA - this.pilot.p.y))} m under the sea` : "";
+    const deep = `${Math.max(1, Math.round(SEA - this.camera.position.y))} m under the sea`;
+    const line = this.visit?.name ? `in ${this.visit.name.replace(/^The/, "the")}, ${deep}` : this.mode === "dive" ? deep : "";
     await postcard(this.canvas, { street: this.name, town: this.place.town || this.town.town, line });
   }
 
@@ -604,6 +716,10 @@ export class Game {
     const { round } = this;
     const before = this.delivered;
     const bring = this.targets.filter((one) => one.state === "basket");
+    this.askAt = 0;
+    const paper = this.drawing === "basket";
+    if (paper) this.drawing = kind === "up" ? "home" : "";
+    this.hang();
     // It counts from now on, even if somebody closes the page while it is still being carried in.
     this.save(bring);
     let at = 1.5;
@@ -630,10 +746,11 @@ export class Game {
       this.dayTo = this.day;
       const fitted = FITTED.slice(before, this.delivered);
       const lines = fitted.map(([, line]) => line);
+      if (paper && kind === "up") lines.push(HOUSE.hung);
       if (kind === "winch") lines.push("Everything you dropped is back in its place. Come up a little earlier this time.");
-      else if (!bring.length) lines.push("Your basket is still empty. Send out a sonar down there, and the names will light up.");
+      else if (!bring.length && !paper) lines.push("Your basket is still empty. Send out a sonar down there, and the names will light up.");
       this.onCard?.({
-        title: fitted.length ? upper(listed(fitted.map(([name]) => name))) : "Full tanks",
+        title: fitted.length ? upper(listed(fitted.map(([name]) => name))) : paper && kind === "up" ? "A drawing for the wall" : "Full tanks",
         text: `${lines.join(" ")} ${this.asked(this.round > round)}`,
         actions: [
           ["Dive again", () => this.dive(), "enamel"],
@@ -698,6 +815,7 @@ export class Game {
 
   leave() {
     this.job++;
+    this.worker?.terminate();
     if (this.film) this.cut();
     this.steps = [];
     this.input.release();
@@ -764,8 +882,10 @@ export class Game {
       if (target.hold > 0 && !holding) holding = target;
     }
     this.holding = holding;
-    let slot = 0;
-    for (const target of this.things) if (target.state !== "home") target.find.update(dt, this.time, this.sub, target.state === "basket" ? slot++ : 2);
+    if (this.askAt && this.time > this.askAt) this.ask();
+    this.knock(dt, !!holding);
+    if (this.visit) return;
+    this.carry(dt);
 
     // What Mara sees on her dials.
     if (this.diveTime > 1.5 && this.moved < 5) this.once("move", () => hud.tip(this.touch ? "Hold a finger on the water: you swim where you point." : "Hold the mouse button: you swim where you point.", 60));
@@ -872,6 +992,79 @@ export class Game {
     if (depth < 1.1 && this.diveTime > 7 && (brings || this.deepest > 9)) this.arrive("up");
   }
 
+  /** The front door. It was never locked: whoever waits right in front of it sends the eye on the hose inside. */
+  knock(dt, busy) {
+    const { rooms, pilot, stalker, doorstep: at } = this;
+    this.doorFar = 999;
+    if (!rooms || this.targets[0].state === "waiting" || this.time < this.doorAt) return;
+    rooms.toTown(0, 1.3, -0.4, at);
+    const { p, yaw } = pilot;
+    const far = (this.doorFar = at.distanceTo(p));
+    // Whoever has just come out does not want to go straight back in.
+    if (far > 8) this.doorFree = true;
+    if (far < 20) this.once("ajar", () => this.say(this.guest ? TALK.ajarGuest : TALK.ajar));
+    const ahead = (at.x - p.x) * Math.sin(yaw) + (at.z - p.z) * Math.cos(yaw);
+    const still = !busy && this.doorFree && far < 5.2 && ahead > far * 0.3 && pilot.v.length() < 2.6 && !(this.dead > 0) && stalker.state !== "hunt";
+    this.doorHold = clamp(this.doorHold + (still ? dt / 1.9 : -dt * 1.6), 0, 1);
+    if (this.doorHold >= 1) this.enter();
+  }
+  /** What is in the basket hangs under the boat, wherever that goes. */
+  carry(dt) {
+    let slot = 0;
+    for (const target of this.things) if (target.state !== "home") target.find.update(dt, this.time, this.sub, target.state === "basket" ? slot++ : 2);
+  }
+  /** Into the house. Out here everything waits until the eye is back. */
+  enter() {
+    this.aside = { steps: this.steps, since: this.time, met: this.met };
+    this.steps = [];
+    this.doorHold = 0;
+    this.hud.tip("");
+    this.rooms.enter();
+    this.visit = new Visit(this);
+    this.mode = "inside";
+    this.modeTime = 0;
+    this.onMode?.("inside");
+  }
+  /** The eye is back in the boat, and everything goes on where it stopped. */
+  back() {
+    const { aside, visit, stalker, pilot } = this;
+    const long = this.time - aside.since;
+    visit.close();
+    this.visit = null;
+    this.mode = "dive";
+    this.modeTime = 0;
+    this.steps = [...this.steps, ...aside.steps.map(([at, action]) => [at + long, action])];
+    this.been = true;
+    this.doorFree = false;
+    if (this.askAt) this.askAt = this.time + 1.5;
+    if (this.met) {
+      stalker.wake(pilot.p);
+      if (!aside.met) {
+        // It has already been at the window. Now Mara tells what it was.
+        this.showAt = 0;
+        this.after(this.askAt ? 24 : 5, () => this.once("dark2", () => this.say(TALK.dark2)));
+        if (this.round > 0) this.after(40, () => this.teach());
+      }
+    } else if (this.showAt) {
+      this.showAt += long;
+      this.showLast += long;
+    }
+    this.save();
+    this.onMode?.("dive");
+    this.hud.measure();
+  }
+
+  /** What the people on the rafts need next, once the photo is in the basket. */
+  ask() {
+    this.askAt = 0;
+    this.say(TALK.more);
+    if (!this.said.has("ping")) this.say(TALK.ping);
+    this.after(1.4, () => {
+      this.reveal();
+      this.sound.tink();
+    });
+  }
+
   /** The bottle comes to the boat, and its letter opens by itself. */
   unroll() {
     const { bottle } = this;
@@ -897,21 +1090,23 @@ export class Game {
     target.find.state = "taken";
     target.hold = 0;
     this.sound.pick();
+    const { rooms, been } = this;
+    // There is time for a look at the front door before anybody asks for the next thing.
+    const pause = rooms && !been ? 15 : 0;
     if (target.had) this.say(TALK.again, { urgent: true });
     else if (target.kind === "photo") {
       this.say(TALK.photo, { urgent: true });
-      this.say(TALK.more);
-      if (!this.said.has("ping")) this.say(TALK.ping);
-      this.after(6.5, () => {
-        this.reveal();
-        this.sound.tink();
-      });
+      if (pause) this.once("ajar", () => this.say(this.guest ? TALK.ajarGuest : TALK.ajar));
       if (!this.met) {
-        this.showAt = this.time + 17;
-        this.showLast = this.time + 42;
+        this.showAt = this.time + 17 + pause;
+        this.showLast = this.time + 42 + pause;
       }
     } else this.say(FOUND[target.kind] ?? FOUND_IN[target.thing] ?? TALK.basket, { urgent: true });
     target.had = true;
+    if (target.kind === "photo") {
+      this.doorAt = this.time + 5.5;
+      if (this.wanted.some((one) => !one.known)) this.askAt = this.time + 6.2 + pause;
+    }
     if (this.wanted.every((one) => one.state !== "waiting")) this.after(4, () => this.say(this.targets.some((one) => one.state === "waiting") ? TALK.enough : TALK.full));
   }
 
@@ -933,17 +1128,20 @@ export class Game {
     }
   }
 
-  /** Where the tags on the glass go. */
-  marks(chainFar) {
-    const { camera, pilot } = this;
+  /** How loud the answer to the last sonar still is. */
+  get loud() {
+    return clamp(1 - (this.time - (this.pinged ?? -99) - 7) / 3, 0, 1);
+  }
+  /** The glass in front of the view: tags that show the way, and a ring that fills while you hold still. */
+  glass() {
+    const { camera, pilot, loud, visit } = this;
     const w = innerWidth;
     const h = innerHeight;
     const edge = Math.max(20, w * 0.04);
-    const age = this.time - (this.pinged ?? -99);
-    const loud = clamp(1 - (age - 7) / 3, 0, 1);
     const list = [];
     const seen = this.spare.copy(pilot.p).project(camera);
-    const boat = { x: ((seen.x + 1) / 2) * w, y: ((1 - seen.y) / 2) * h, r: Math.min(w * 0.3, h * 0.19) };
+    // No tag may cover the boat. In the house there is none.
+    const boat = { x: ((seen.x + 1) / 2) * w, y: ((1 - seen.y) / 2) * h, r: visit ? 0 : Math.min(w * 0.3, h * 0.19) };
     const goals = this.hud.goalBox.offsetHeight + 60;
     const room = { left: edge, right: w - edge - 84, top: 92, low: w < 700 ? h - goals + 12 : this.touch ? h - 200 : h - 168 };
     const put = (id, x, y, z, name, look, far, text = `${Math.round(far)} m`) => {
@@ -965,34 +1163,45 @@ export class Game {
       if (right && py > this.hud.airEnd + 26) px = w - edge;
       list.push({ id, x: px, y: py, away, side: !away ? "" : px < room.left + 2 ? "left" : right ? "right" : "", angle, text, name, look, strength: look ? 1 : clamp((far - 5) / 6, 0, 1) * (0.78 + 0.22 * loud) });
     };
+    // Mara's words and the list stand below this line.
+    const hang = () => this.hud.marksAt(list, this.touch ? h - 24 : room.low + 40, this.time);
+    const ring = (at, amount) => {
+      const v = at ? this.spare.copy(at).project(camera) : null;
+      this.hud.holdAt(v ? ((v.x + 1) / 2) * w : 0, v ? ((1 - v.y) / 2) * h : 0, v && v.z < 1 ? amount : 0);
+    };
+    return { put, hang, ring };
+  }
+  /** Where the tags go out in the street. */
+  marks(chainFar) {
+    const { pilot, loud, doorFar, doorstep, rooms } = this;
+    const { put, hang, ring } = this.glass();
     const open = this.things.filter((one) => one.state === "waiting" && one.known).map((one) => ({ one, far: one.find.home.distanceTo(pilot.p) }));
     open.sort((a, b) => a.far - b.far);
     open.forEach(({ one, far }, i) => put(this.things.indexOf(one), one.find.home.x, one.find.home.y + 2.1, one.find.home.z, i === 0 || loud > 0.05 ? one.name : "", "", far));
     if (this.airLeft < 75 || (!this.done && this.wanted.every((one) => one.state !== "waiting"))) put(9, this.town.gate.x, Math.min(SEA - 1, pilot.p.y + 9), this.town.gate.z, "Up the chain", "up", Math.hypot(chainFar, SEA - pilot.p.y));
+    if (rooms && this.doorFree && doorFar < (loud > 0.05 ? 90 : this.been ? 14 : 45)) put("door", doorstep.x, doorstep.y + 1.5, doorstep.z, this.guest ? "The front door" : "Your front door", "door", doorFar, doorFar < 13 ? "Go inside" : undefined);
     const { car } = this;
     if (car) {
       const far = Math.hypot(car.x - pilot.p.x, car.y + 1 - pilot.p.y, car.z - pilot.p.z);
       put("car", car.x, car.y + 2, car.z, "Old car", "car", far, far > this.reach ? undefined : this.touch ? "Press the sonar" : "Press Space");
     }
-    // Mara's words and the list stand below this line.
-    this.hud.marksAt(list, this.touch ? h - 24 : room.low + 40, this.time);
+    hang();
     const { holding } = this;
-    if (holding && holding.hold > 0) {
-      const v = this.spare.copy(holding.find.home).setY(holding.find.home.y + 0.6).project(camera);
-      this.hud.holdAt(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, holding.hold);
-    } else this.hud.holdAt(0, 0, 0);
+    if (holding && holding.hold > 0) ring(new THREE.Vector3(0, 0.6, 0).add(holding.find.home), holding.hold);
+    else ring(this.doorHold > 0 ? doorstep : null, this.doorHold);
   }
 
   lights() {
     const points = shared.uPoint.value;
     const colors = shared.uPointColor.value;
-    const { sub, surface, bus } = this;
+    const { sub, surface } = this;
     const g = sub.group.position;
     const set = (i, x, y, z, reach, r, gr, b) => {
       points[i].set(x, y, z, reach);
       colors[i].set(r, gr, b);
     };
     if (this.film) return this.film.lights(set);
+    if (this.visit) return this.visit.lights(set);
     if (!this.under) {
       set(0, g.x, g.y + 1.1, g.z, 7, 0.5, 0.33, 0.16);
       const lamp = surface.buoy.localToWorld(this.spare.set(0, 4.05, 0.95));
@@ -1014,6 +1223,8 @@ export class Game {
       const far = target.find.home.distanceTo(g);
       if (far < 46 && (!near || far < near.far)) near = { target, far };
     }
+    // The front door has a light of its own until somebody has been inside.
+    if (!near && !this.been && this.doorFar < 46) near = { door: this.doorstep, far: this.doorFar };
     const { lure } = this;
     if (lure) {
       // The car that is awake lights up the street in front of it.
@@ -1021,12 +1232,17 @@ export class Game {
       set(1, lure.x + Math.sin(lure.yaw) * 2.9, lure.y + 1, lure.z + Math.cos(lure.yaw) * 2.9, 20, 2.7 * k, 2.1 * k, 1.2 * k);
     } else if (near) {
       const k = 0.55 + 0.35 * Math.sin(this.time * 2.1);
-      const at = near.target.find.home;
+      const at = near.door ?? near.target.find.home;
       set(1, at.x, at.y + 1.1, at.z, 7, 1.5 * k, 1.0 * k, 0.5 * k);
     } else colors[1].set(0, 0, 0);
+    this.busLights(set);
+  }
+  /** What the windows of the Night Bus throw on the walls it passes. */
+  busLights(set) {
+    const { bus } = this;
     for (let i = 0; i < 4; i++) {
       if (!bus.mesh.visible) {
-        colors[2 + i].set(0, 0, 0);
+        set(2 + i, 0, -400, 0, 1, 0, 0, 0);
         continue;
       }
       const bone = bus.spine[5 + i * 5];
@@ -1041,7 +1257,7 @@ export class Game {
     if (this.canvas.width !== w || this.canvas.height !== h) renderer.setSize(w, h, false);
     pipe.setSize(w, h);
     camera.aspect = w / h;
-    camera.fov = camera.aspect < 0.85 ? 74 : camera.aspect < 1.25 ? 64 : 58;
+    camera.fov = (camera.aspect < 0.85 ? 74 : camera.aspect < 1.25 ? 64 : 58) + (this.visit?.wider ?? 0);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     this.snow.material.uniforms.uScale.value = this.sparks.mesh.material.uniforms.uScale.value = h;
@@ -1049,7 +1265,7 @@ export class Game {
     shared.uSkyTime.value = this.time + (this.skyAhead ?? 0);
     shared.uCam.value.copy(camera.position);
     shared.uUnder.value = this.under ? 1 : 0;
-    const { under } = this;
+    const { under, visit } = this;
     this.lights();
     if (view) {
       view.group.visible = signs.group.visible = true;
@@ -1057,14 +1273,15 @@ export class Game {
       signs.update(camera);
     }
     const deep = SEA - camera.position.y;
-    this.snow.visible = this.shoals.mesh.visible = under;
+    this.snow.visible = under;
+    this.shoals.mesh.visible = under && !visit?.inwards;
     this.sparks.mesh.visible = under && shared.uDay.value < 0.7;
     this.whale.mesh.visible = under && !!(this.whaleHome || this.whaleChurch || this.whale.line);
     this.jellies.mesh.visible = under && deep < 74;
     this.chain.group.visible = under && !!view;
-    if (under && view) this.shoals.update(dt, this.time, camera.position, (x, z) => view.groundAt(x, z), (x, z, y) => this.solid.blocked(x, z, y, 1));
+    if (this.shoals.mesh.visible && view) this.shoals.update(dt, this.time, camera.position, (x, z) => view.groundAt(x, z), (x, z, y) => this.solid.blocked(x, z, y, 1));
     pipe.exposure = under ? 1.25 : 1.0;
-    pipe.shafts = 0.42 + 1.5 * Math.exp(-Math.max(0, deep) / 20);
+    pipe.shafts = (0.42 + 1.5 * Math.exp(-Math.max(0, deep) / 20)) * (visit?.outside ?? 1);
     pipe.fade = this.fade;
     const { film, surface } = this;
     if (film) {
@@ -1078,7 +1295,7 @@ export class Game {
         surface.tide.visible = true;
       }
     }
-    pipe.render(this.scene, camera, under && view ? this.casters() : []);
+    pipe.render(this.scene, camera, under && view ? (visit ?? this).casters() : []);
   }
 
   /** Looks for the sharpest picture that still moves smoothly on this computer. */
@@ -1183,6 +1400,7 @@ export class Game {
         this.onMode?.("dive");
       }
     } else if (this.mode === "dive") this.play(dt);
+    else if (this.mode === "inside") this.visit.step(dt);
     else if (this.mode === "winch") {
       pilot.v.multiplyScalar(Math.exp(-dt));
       pilot.p.y += dt * 1.5;
@@ -1229,7 +1447,8 @@ export class Game {
       whale.update(this.time, at.x, at.y, at.z);
     }
     const far = this.stalker?.far ?? 999;
-    this.sound.update({ under: this.under, thrust: pilot.thrust, beast: this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", layers: this.film || !this.town ? 0 : Math.ceil((this.delivered / this.targets.length) * 4), film: this.film?.sound });
+    const { visit } = this;
+    this.sound.update({ under: this.under, thrust: visit ? 0 : pilot.thrust, beast: visit ? visit.beast : this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", air: !!visit?.above, layers: this.film || !this.town ? 0 : Math.ceil((this.delivered / this.targets.length) * 4), film: this.film?.sound });
     this.hud.update(this.time, (text) => this.sound.voice(text));
   }
 

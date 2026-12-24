@@ -4,7 +4,9 @@ Dive to your own town, three hundred years after the sea covered it.
 
 Play it at https://downmystreet.deadlymind.com
 
-Type in an address. First you see that street on the evening the sea came. Then, three hundred years later, a small submarine takes you down to it. The town is built from the real map: the houses with their outlines, the street names, the school, the pharmacy, the church.
+Type in an address. First you see that street on the evening the sea came, as a short film that you can save as a video. Then, three hundred years later, a small submarine takes you down to it. The town is built from the real map: the houses with their outlines, the street names, the school, the pharmacy, the church.
+
+Your front door is open. The boat does not fit through, but the eye on its hose does, and it swims through the hall, up the stairs and into every room. The rooms are invented. Something waits at the very top.
 
 The people on the rafts above need seven things from down there. You bring them up over about three dives, and each dive goes further out and later into the night. Every thing lights a window and improves your boat. But something large moves between the houses, and it comes to light. When it is near, wake an old car with your sonar: its lights and horn lead the animal away from you.
 
@@ -28,15 +30,16 @@ Then open http://localhost:4310. For another port, run `node tools/serve.mjs 808
 | Up and down | E and Q | Point up or down |
 | Sonar, and waking an old car | Space | Sonar button |
 | Lamp | F | Lamp button |
+| Out of the house | B, or the button | "Back to the boat" button |
 | Take a picture | P | On the card at the end |
 | Pause | Escape | Pause button |
 
 ## Where things are
 
 - `src/map` looks up the address, loads the map tiles and turns them into a town: houses, roofs, churches, streets, and the seven places to visit. This runs in a worker. Outlines, streets and names are real. Many heights are guessed, because the map does not know them, and windows and colours are invented.
-- `src/world` builds everything you see: houses, signs, sea floor, submarine, whales, the Night Bus and the rafts.
-- `src/render` holds the water, the lamp with its shadows, and the final picture.
-- `src/game` holds the rules, the film of the evening the sea came, steering, sound, texts and the display. `save.js` remembers how far you got, and `letter.js` packs a message into a link. All sounds are made in the browser.
+- `src/world` builds everything you see: houses, signs, sea floor, submarine, whales, the Night Bus and the rafts. `rooms.js` plans the inside of your house behind its real front, `furniture.js` fills it, and `inside.js` puts it on screen.
+- `src/render` holds the water, the light in the rooms, the lamp with its shadows, and the final picture.
+- `src/game` holds the rules, the film of the evening the sea came, steering, sound, texts and the display. `visit.js` is the way through your house, and `video.js` turns the film into a file, on your own device. `save.js` remembers how far you got, and `letter.js` packs a message into a link. All sounds are made in the browser.
 - `vendor` holds three.js 0.188.0 and earcut. `fonts` holds Alumni Sans and Atkinson Hyperlegible Next.
 
 ## Checks
@@ -51,6 +54,8 @@ await t.whole();
 ```
 
 It dives as often as it has to and ends with "Every window is lit". Reload the page afterwards, because the script stops the game's own clock.
+
+To see the inside of a house, use `await t.visit(51.7655, -1.2655, "Oxford"); await t.goIn();` instead.
 
 ## Going online
 

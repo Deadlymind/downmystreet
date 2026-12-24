@@ -162,7 +162,17 @@ export function trip({ lure = false } = {}) {
   g.dive();
   go(6);
   const got = [];
-  while (g.mode === "dive") {
+  while (g.mode === "dive" || g.mode === "inside") {
+    // Whoever waits at the front door is sent inside: a look around, and out again.
+    if (g.mode === "inside") {
+      go(8, 1 / 30, () => g.visit?.phase === "swim");
+      const { size } = g.rooms.plan;
+      indoors([[0.2, 1.4, 1.6], [(size.h + size.k) / 2, 1.4, 1.9, 0.5], [size.k + 0.9, 1.4, 2]]);
+      g.visit?.leave();
+      go(40, 1 / 30, () => g.mode !== "inside");
+      got.push(`a look inside the house, back with ${Math.round(g.airLeft)} air`);
+      continue;
+    }
     const { p, speed } = g.pilot;
     const open = g.targets.map((one, i) => ({ one, i, far: one.find.home.distanceTo(p) })).filter(({ one }) => one.state === "waiting" && one.known);
     open.sort((a, b) => a.far - b.far);
@@ -243,4 +253,74 @@ export function streetView(i = 0, high = 5) {
   }
   stand(node.x, best.y, node.z, best.k, 0, 0.02);
   return { street: g.streetAt(node.x, node.z), free: Math.round(best.d) };
+}
+
+/** From the photo to the front door and through it. The rooms come some seconds after the town. */
+export async function goIn(each, { most = 20 } = {}) {
+  const t0 = performance.now();
+  while (!g.rooms && performance.now() - t0 < most * 1000) await new Promise((next) => setTimeout(next, 50));
+  if (!g.rooms) return { mode: g.mode, rooms: false };
+  if (g.targets[0].state === "waiting") take(0);
+  const { p } = g.pilot;
+  const { pointer } = g.input;
+  go(40, 1 / 30, () => {
+    const door = g.rooms.toTown(0, 1.4, 0);
+    const far = Math.hypot(door.x - p.x, door.z - p.z);
+    const off = ((((Math.atan2(door.x - p.x, door.z - p.z) - g.pilot.yaw) % 6.28318) + 9.42478) % 6.28318) - 3.14159;
+    pointer.moved = performance.now() / 1000;
+    pointer.x = clamp(-off * 0.9, -0.9, 0.9);
+    pointer.y = clamp((door.y + 0.9 - p.y) * 0.2, -0.8, 0.8);
+    pointer.down = far > 3.6 || Math.abs(off) > 0.8;
+    return g.mode === "inside";
+  });
+  g.input.release();
+  go(8, 1 / 30, () => {
+    each?.();
+    return g.visit?.phase === "swim";
+  });
+  return { mode: g.mode, phase: g.visit?.phase };
+}
+
+/** Swims through the house with the pointer: [x, y, z, near, most] in its own measures, x towards the living room. */
+export function indoors(places, each) {
+  const { pointer } = g.input;
+  const out = [];
+  for (const [x, y, z, near = 0.45, most = 16] of places) {
+    const start = g.time;
+    let far = Infinity;
+    go(most, 1 / 30, () => {
+      const { visit, rooms, camera } = g;
+      if (!visit || visit.phase !== "swim") return true;
+      const side = rooms.plan.side;
+      far = Math.hypot(visit.eye.x - x * side, visit.eye.y - y, visit.eye.z - z);
+      if (far < near) return true;
+      const v = rooms.toTown(x * side, y, z).project(camera);
+      const away = v.z > 1;
+      pointer.moved = performance.now() / 1000;
+      pointer.x = away ? (v.x > 0 ? -0.96 : 0.96) : clamp(v.x, -0.96, 0.96);
+      pointer.y = away ? 0 : clamp(v.y, -0.92, 0.92);
+      pointer.down = true;
+      each?.();
+      return false;
+    });
+    out.push({ to: [x, y, z].map((n) => +n.toFixed(1)).join(" "), took: +(g.time - start).toFixed(1), left: +far.toFixed(2) });
+  }
+  g.input.release();
+  return out;
+}
+
+/** A way through all rooms, up to the tin box on the wardrobe. */
+export function rounds() {
+  const { size } = g.rooms.plan;
+  const { h, k, R, L, U, table, deep, level } = size;
+  const wall = (h + k) / 2;
+  const mid = (k + R) / 2;
+  return {
+    living: [[0.2, 1.4, 1.6], [wall, 1.3, 1.9, 0.5], [k + 0.8, 1.35, 1.9], [table.x, 1.45, table.z - 1.3], [R - 0.7, 1.5, table.z - 0.6], [R - 0.6, 1.4, 5.7], [table.x, 1.5, 5.8], [k + 0.75, 1.1, 4.95], [k + 0.62, 1.02, 3.6], [k + 0.8, 1.35, 1.9], [wall, 1.35, 1.9, 0.5], [0.1, 1.4, 1.7]],
+    kitchen: [[-wall, 1.4, 1.2, 0.5], [-k - 1.2, 1.4, 1.5], [-L + 1.1, 1.4, 3], [-k - 1.2, 1.4, 2], [-wall, 1.4, 1.2, 0.5], [0.3, 1.4, 1.2]],
+    stairs: [[h * 0.3, 1.45, 3.4], [h * 0.45, 1.5, 5.6], [h * 0.5, 1.45, 3.6], [0.1, 1.5, 1.7], [-h * 0.5, 1.9, 2.6], [-h * 0.5, U + 0.6, 4.6], [0, U + 1.3, 6.2]],
+    bath: [[h * 0.5, U + 1.3, 4], [h * 0.3, U + 1.3, 1.7], [-wall, U + 1.2, 1.12, 0.5], [-k - 1, U + 1.3, 1.2], [-L + 1.5, U + 1.2, 1.9], [-k - 1, U + 1.3, 1.2], [-wall, U + 1.2, 1.12, 0.5], [0, U + 1.2, 1.25]],
+    child: [[wall, U + 1.05, 1.25, 0.5], [k + 0.9, U + 1.1, 1.5], [mid, U + 1.2, 1.1], [mid, U + 1.3, 3], [k + 0.8, U + 1.2, 2]],
+    tin: [[mid, level + 0.25, 2.3], [k + 1.05, level + 0.22, deep.child - 1.15, 0.4]],
+  };
 }

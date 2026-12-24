@@ -15,6 +15,7 @@ export class Hud {
     this.hold = $("hold");
     this.tipBox = $("tip");
     this.radio = $("radio");
+    this.outButton = $("out");
     this.markPool = new Map();
     this.queue = [];
     this.until = 0;
@@ -40,6 +41,10 @@ export class Hud {
     this.markPool.clear();
     this.hold.style.opacity = 0;
     if (on) this.measure();
+  }
+  /** The button that leads back to the boat, in the house. */
+  way(on) {
+    this.outButton.hidden = !on;
   }
   /** Where the column of air ends: below it, tags may use the whole width. */
   measure() {

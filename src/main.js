@@ -348,7 +348,7 @@ async function begin() {
     front();
     if (mode === "film") $("film").focus({ preventScroll: true });
     if (mode === "ready") $("dive").focus({ preventScroll: true });
-    if (mode === "dive") $("sea").focus?.({ preventScroll: true });
+    if (mode === "dive" || mode === "inside") $("sea").focus?.({ preventScroll: true });
     if (mode === "title") examples();
   };
   game.onCard = ({ title, text, actions }) => {
@@ -373,7 +373,7 @@ async function begin() {
 
   // Pause.
   const pause = () => {
-    if (menu.open || sheet.open || !["dive", "sink"].includes(game.mode)) return;
+    if (menu.open || sheet.open || drawing.open || !["dive", "sink", "inside"].includes(game.mode)) return;
     game.paused = true;
     game.input.release();
     game.input.on = false;
@@ -455,14 +455,44 @@ async function begin() {
     game.onAnswer();
   });
 
+  // The sheet of paper from the tin box in the house.
+  const drawing = $("drawing");
+  game.onDrawing = (canvas, text) => {
+    drawing.querySelector(".sheet").replaceChildren(canvas);
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "A child’s drawing: this house at the bottom of the sea, four people at its windows, and a small boat with a lamp at the front door.");
+    $("drawing-text").lastElementChild.textContent = text;
+    game.paused = true;
+    game.input.release();
+    game.input.on = false;
+    drawing.showModal();
+    game.sound.voice(text);
+    $("drawing-on").focus({ preventScroll: true });
+  };
+  $("drawing-on").addEventListener("click", () => drawing.close());
+  $("drawing-save").addEventListener("click", () => {
+    drawing.querySelector("canvas").toBlob((blob) => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = fileName(`${game.name} drawing`, "png");
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 20000);
+    });
+  });
+  $("out").addEventListener("click", () => game.visit?.leave());
+
   const resume = () => {
     game.paused = false;
-    game.input.on = game.mode === "dive";
+    game.input.on = ["dive", "inside"].includes(game.mode);
     game.sound.ctx?.resume().catch(() => {});
   };
   game.onMenu = pause;
   menu.addEventListener("close", resume);
   sheet.addEventListener("close", resume);
+  drawing.addEventListener("close", () => {
+    game.sound.pick();
+    resume();
+  });
   $("go-on").addEventListener("click", () => menu.close());
   $("leave").addEventListener("click", () => {
     menu.close();

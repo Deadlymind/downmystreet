@@ -91,14 +91,18 @@ export class NightBus {
     this.spine = Array.from({ length: BONES }, () => new THREE.Vector3(0, -400, 0));
     this.lights = { value: 1 };
     this.jaw = { value: 0 };
-    const uniforms = uniformsWith({ uSpine: { value: this.spine }, uLights: this.lights, uJaw: this.jaw });
+    /** Where it looks (backwards and up), how far its lids are open, and how wide its eyes are. */
+    this.eye = { value: new THREE.Vector4(0, 0, 1, 0) };
+    /** How close it holds its side fins, where there is not much room. */
+    this.tuck = { value: 0 };
+    const uniforms = uniformsWith({ uSpine: { value: this.spine }, uLights: this.lights, uJaw: this.jaw, uEye: this.eye, uTuck: this.tuck });
     const vertexShader = /* glsl */ `
       ${spineGlsl}
-      attribute float aPart; uniform float uTime, uJaw; varying vec3 vPos, vNor, vBody; varying float vPart;
+      attribute float aPart; uniform float uTime, uJaw, uTuck; varying vec3 vPos, vNor, vBody; varying float vPart;
       void main(){
         vec3 t; float u=position.z; vec3 c=along(u,t); t=-t; vec3 right=normalize(cross(vec3(0.,1.,0.),t)), up=cross(t,right); vec2 p=position.xy;
         if(aPart>.5&&aPart<1.5) p.x+=sin(u*46.+uTime*3.4)*.38*max(0.,abs(p.y)-1.2);
-        if(aPart>1.5){ float k=max(0.,abs(p.x)-1.4); p.y+=sin(uTime*1.5+u*9.)*.42*k; }
+        if(aPart>1.5){ float k=max(0.,abs(p.x)-1.4); p.y+=sin(uTime*1.5+u*9.)*.42*k-uTuck*k*.3; p.x-=sign(p.x)*k*.72*uTuck; }
         // The mouth: the lower half of the head drops open.
         float head=smoothstep(.075,.0,u); if(p.y<0.) p.y*=1.+uJaw*head*1.6;
         vBody=vec3(p.x,p.y,u); vPos=c+right*p.x+up*p.y; vNor=normalize(right*normal.x+up*normal.y+t*normal.z); vPart=aPart; gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);
@@ -109,7 +113,7 @@ export class NightBus {
       vertexShader,
       fragmentShader: /* glsl */ `
         ${waterGlsl}
-        uniform float uLights, uJaw; varying vec3 vPos, vNor, vBody; varying float vPart;
+        uniform float uLights, uJaw; uniform vec4 uEye; varying vec3 vPos, vNor, vBody; varying float vPart;
         void main(){
           vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n; float along=vBody.z*${LENGTH.toFixed(1)}; vec4 g=noise4(vec2(along*1.9,vBody.y*2.3)), w=noise4(vec2(along*.42,vBody.y*.7+3.));
           vec3 c=mix(vec3(.018,.022,.026),vec3(.060,.066,.062),smoothstep(.45,.8,w.r*.7+g.r*.3)); c=mix(c,vec3(.115,.105,.085),smoothstep(.1,-1.6,vBody.y)*.7*step(vPart,.5));
@@ -124,8 +128,14 @@ export class NightBus {
             float bars=smoothstep(.02,.065,abs(q.x))*smoothstep(.02,.065,abs(q.y-.1)); float vein=.6+.8*noise4(q*2.2+cell*7.).r;
             float breath=.62+.38*sin(uTime*(.8+r*.5)+r*20.); float out1=step(.16,fract(r*9.1+floor(uTime*.13)*.37));
             glow=vec3(1.,.55,.20)*soft1*(.12+.88*bars)*vein*breath*(.18+.82*out1)*2.4*uLights; c=mix(c,vec3(.16,.10,.05),soft1);
-            // Eyes, far too small for it.
-            vec2 eye=vec2(along-1.75,vBody.y-.52); float ed=length(eye*vec2(1.,1.2)); glow+=vec3(.75,.95,.80)*smoothstep(.15,.08,ed)*.8; c=mix(c,vec3(0.),smoothstep(.30,.20,ed)); c=mix(c,vec3(.8,.9,.8),smoothstep(.15,.10,ed));
+            // Eyes, far too small for it. When it finds a light behind a window, they open wide.
+            float wide=uEye.w, big=mix(.15,.50,wide); vec2 eye=vec2(along-1.75,vBody.y-.52); float ed=length(eye*vec2(1.,1.2/max(.04,uEye.z))); vec3 iris=vec3(.75,.95,.80);
+            if(wide>.01&&ed<.7){
+              vec2 q=eye-uEye.xy; float from=length(q), rays=noise4(q/max(from,.001)*1.9).g; vec3 deep=mix(vec3(1.,.42,.05),vec3(.42,.72,.40),smoothstep(.10,.42,from))*(.10+1.5*smoothstep(.25,.8,rays));
+              iris=mix(iris,deep*smoothstep(.85,1.1,length(q*vec2(9.5,3.1)))*(1.-.8*smoothstep(big-.14,big,ed)),wide);
+            }
+            glow+=iris*smoothstep(big,mix(.08,big-.03,wide),ed)*mix(.8,.44,wide)+vec3(.50,.62,.28)*wide*uEye.z*(.02+.16*smoothstep(.45,.7,g.r))*exp(-max(0.,ed-big)*4.);
+            c=mix(c,vec3(0.),smoothstep(big+.15,big+.05,ed)); c=mix(c,vec3(.8,.9,.8)*(1.-wide),smoothstep(big,big*.67,ed));
             float lip=abs(vBody.y+.18+along*.05-.02*sin(along*11.)); if(along<3.4){ c*=smoothstep(.01,.09,lip); float tooth=step(.55,abs(fract(along*5.2)-.5)*2.)*smoothstep(.20,.05,lip)*step(vBody.y,-.12)*smoothstep(3.4,2.6,along); c=mix(c,vec3(.55,.52,.42),tooth*(.35+.65*uJaw)); }
           } else { through=.7; c=mix(vec3(.05,.05,.05),vec3(.16,.08,.06),g.r)*(.7+.6*abs(sin(along*3.1))); }
           gl_FragColor=vec4(submerge(shine(c,n,vPos,gloss,through)+glow,vPos)+glow*exp(-length(vPos-uCam)*.021)*.22,1.);

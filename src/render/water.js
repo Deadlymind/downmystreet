@@ -45,6 +45,12 @@ export const shared = {
   // The first wave: where it runs (x, z), how far it has come that way, and whether there still is a front.
   uFlood: { value: new THREE.Vector4(0, 0, 0, 0) },
   uSwell: { value: 1 },
+  // The rooms of your house: where the front door is (x, z) and which way its wall runs; how far they reach along
+  // the wall and inwards, all zero while nobody is in there; how high they are; and whether the door stands open.
+  uHouse: { value: new THREE.Vector4(0, 0, 1, 0) },
+  uHouseSize: { value: new THREE.Vector4(0, 0, 0, 0) },
+  uHouseTop: { value: 0 },
+  uDoor: { value: 0 },
   // The clouds and stars have their own clock, so the years can race by.
   uSkyTime: { value: 0 },
   uHazy: { value: 0.0034 },
@@ -97,7 +103,8 @@ uniform mat4 uLampMat;
 uniform sampler2D uLampMap, uNoise, uCaustic;
 uniform vec4 uPoint[POINTS];
 uniform vec3 uPointColor[POINTS];
-uniform vec4 uPing, uFlood;
+uniform vec4 uPing, uFlood, uHouse, uHouseSize;
+uniform float uHouseTop, uDoor;
 uniform vec3 uSun;
 
 float hash1(float n){ return fract(sin(n*127.1+311.7)*43758.5453); }
@@ -115,6 +122,13 @@ float clearOf(vec3 p,float inner,float outer){
   float tube=mix(1.,smoothstep(inner,outer,off+max(0.,-along)),smoothstep(.4,2.4,ahead));
   float seen=mix(1.,smoothstep(1.7,2.7,off*pl/max(along,.2)),smoothstep(-.6,.6,ahead));
   return min(tube,seen);
+}
+
+/** While somebody is in the house, nothing of the town may stand where its rooms are. */
+bool indoors(vec3 p){
+  if(uHouseSize.w<=uHouseSize.z||p.y>uHouseTop) return false;
+  vec2 d=p.xz-uHouse.xy; float a=dot(d,uHouse.zw), b=dot(d,vec2(-uHouse.w,uHouse.z));
+  return a>uHouseSize.x&&a<uHouseSize.y&&b>uHouseSize.z&&b<uHouseSize.w;
 }
 
 #ifndef FILM

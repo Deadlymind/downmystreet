@@ -1,6 +1,16 @@
 // Loads and builds a town away from the page, so the sea on screen never stutters.
 import { buildWorld } from "../world/build.js";
+import { paintDrawing } from "../world/drawing.js";
+import { furnish } from "../world/furniture.js";
+import { planRooms } from "../world/rooms.js";
 import { loadTown, REACH } from "./town.js";
+
+/** Every block of numbers in there, to hand it over instead of copying it. */
+function blocks(value, found = new Set()) {
+  if (ArrayBuffer.isView(value)) found.add(value.buffer);
+  else if (value && typeof value === "object") for (const one of Object.values(value)) blocks(one, found);
+  return found;
+}
 
 self.onmessage = async ({ data: { id, place } }) => {
   try {
@@ -31,6 +41,20 @@ self.onmessage = async ({ data: { id, place } }) => {
       }
     plain.streets = { size, n, names, cells, reach: REACH };
     self.postMessage({ id, step: "done", town: plain, world }, move);
+    // Nobody needs the rooms of the house before the first dive, so they come later. Not every house has a way in.
+    let plan = null;
+    let fit = null;
+    let paper = null;
+    try {
+      plan = planRooms(town);
+      fit = plan && furnish(plan);
+      // The drawing in the tin box takes a while too. Old browsers can only paint on the page itself.
+      if (plan && typeof OffscreenCanvas === "function") paper = paintDrawing(new OffscreenCanvas(8, 8), { home: town.home, front: town.gate.front }, () => new OffscreenCanvas(8, 8)).transferToImageBitmap();
+    } catch (error) {
+      console.warn(error);
+      plan = null;
+    }
+    self.postMessage({ id, step: "rooms", plan, fit, paper }, plan ? [...blocks({ plan, fit }), ...(paper ? [paper] : [])] : []);
   } catch (error) {
     self.postMessage({ id, step: "failed", message: error instanceof Error ? error.message : String(error) });
   }

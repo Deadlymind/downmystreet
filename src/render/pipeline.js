@@ -4,8 +4,10 @@ import { shared, uniformsWith, waterGlsl } from "./water.js";
 
 const flatVertex = "varying vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }";
 
-const beamFragment = /* glsl */ `
+/** The rooms of a house add light of their own to every line of sight. */
+const beamFragment = (head = "", rooms = "") => /* glsl */ `
 ${waterGlsl}
+${head}
 varying vec2 vUv; uniform sampler2D uDepth; uniform mat4 uUnproject; uniform float uFrame, uShafts, uHaze;
 void main(){
   vec4 h=uUnproject*vec4(vUv*2.-1.,texture2D(uDepth,vUv).r*2.-1.,1.); vec3 dir=h.xyz/h.w-uCam; float far=length(dir); dir/=far;
@@ -48,6 +50,7 @@ void main(){
       for(int i=0;i<8;i++){ vec3 p=uCam+dir*(float(i)+jitter)*len; float down=uSea-p.y; if(down<0.) break; vec2 k=p.xz+p.y*vec2(.42,.25); float r=texture2D(uCaustic,k*.018+uTime*.004).r*texture2D(uCaustic,k*.011-uTime*.003).r; acc+=r*exp(-down*.055)*exp(-(float(i)+jitter)*len*.02); }
       sum+=vec3(.16,.50,.52)*acc*len*.055*uShafts*uDay;
     }
+    ${rooms}
   }
   gl_FragColor=vec4(sum,1.);
 }`;
@@ -154,7 +157,9 @@ export class Pipeline {
     const pass = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: flatVertex, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...extra });
     this.unproject = new THREE.Matrix4();
     const own = { uDepth: { value: null }, uUnproject: { value: this.unproject }, uFrame: { value: 0 }, uShafts: { value: 0 }, uHaze: { value: 0.026 } };
-    this.beam = pass(beamFragment, uniformsWith(own), { defines: { STEPS: steps } });
+    this.beam = pass(beamFragment(), uniformsWith(own), { defines: { STEPS: steps } });
+    this.beamIn = (head, rooms, more) => pass(beamFragment(head, rooms), uniformsWith({ ...own, ...more }), { defines: { STEPS: steps } });
+    this.room = null;
     this.blur = pass(blurFragment, { uImage: { value: null }, uDepth: { value: null }, uStep: { value: new THREE.Vector2() }, uNearFar: { value: 1 } });
     this.down = pass(downFragment, { uImage: { value: null }, uExtra: { value: null }, uPixel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = pass(upFragment, { uImage: { value: null }, uPixel: { value: new THREE.Vector2() }, uAmount: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
@@ -263,10 +268,11 @@ export class Pipeline {
     renderer.render(scene, camera);
     const depth = this.main.depthTexture;
 
-    this.beam.uniforms.uDepth.value = depth;
-    this.beam.uniforms.uFrame.value = this.frame;
-    this.beam.uniforms.uShafts.value = this.shafts;
-    this.draw(this.beam, this.beams[0]);
+    const beam = this.room ?? this.beam;
+    beam.uniforms.uDepth.value = depth;
+    beam.uniforms.uFrame.value = this.frame;
+    beam.uniforms.uShafts.value = this.shafts;
+    this.draw(beam, this.beams[0]);
     if (under) {
       this.blur.uniforms.uDepth.value = depth;
       for (const [from, to, x, y] of [

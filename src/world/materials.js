@@ -166,6 +166,7 @@ void main(){
 #ifdef FILM
   float old=smoothstep(.04,.9,uAge); vec3 extra=vec3(0.);
 #else
+  if(indoors(vPos)) discard;
   const float old=1.;
 #endif
   float s=houseSeed(), part=fract(vInfo.x);
@@ -217,6 +218,7 @@ void main(){
 
     // Windows, counted from the real length and height of this wall.
     float gap=mix(2.25,3.5,fract(s*7.31)); gap=mix(gap,1.7,tall); float count=floor((L-.5)/gap);
+    if(front&&count<2.) count=max(count,floor((L-.5)/2.)); // beside a front door there is always a window, if there is room for one
     float ground=step(y,fh); float floorNo=floor(y/fh);
     bool glazed=!back&&!holy&&count>=1.&&y>0.&&(floorNo+1.)*fh<high+.35&&!gable&&lod<.6;
     if(holy&&!back){
@@ -235,12 +237,13 @@ void main(){
         float band=max(step(abs(y-high+.3),.24),step(abs(y-top+h+.28),.13)); if(face) band=max(band,step(abs(y-low),.13));
         float corner=L*.5-abs(x), odd=mod(floor(y/.42),2.); if(L>2.2&&corner<(odd>.5?.34:.58)) albedo=mix(albedo,stone,.6)*(.86+.22*odd);
         albedo=mix(albedo,stone,band*.75); n=normalize(n+vec3(0.,band*.25,0.));
-        // The clock stopped when the water came: six minutes past four.
+        // The clock stopped when the water came: four minutes past six.
         vec2 c=vec2(-x,y-(top-h-.48-r))/r; float d=length(c);
         if(face&&d<1.){
           float a=atan(c.x,c.y), tick=abs(fract(a/6.28318*12.+.5)-.5)*.5236*d; vec3 ink=vec3(.03,.07,.30);
-          albedo=vec3(.82,.80,.70)*(.72+.4*grain.r); if(d>.92||(d>.70&&d<.86&&tick<.035)) albedo=ink;
-          if(hand(c,2.147,.52,.075)||hand(c,.628,.80,.05)||d<.06) albedo=vec3(.02,.03,.08);
+          // Smooth, without the stones behind it.
+          n=normalize(vNor)*(back?-1.:1.); albedo=vec3(.82,.80,.70)*(.72+.4*grain.r); if(d>.92||(d>.70&&d<.86&&tick<.035)) albedo=ink;
+          if(hand(c,3.176,.52,.075)||hand(c,.419,.80,.05)||d<.06) albedo=vec3(.02,.03,.08);
 #ifdef FILM
           extra=albedo*vec3(1.,.80,.50)*1.3*(1.-old)*burns(vPos.y,.5,s);
 #endif
@@ -296,6 +299,11 @@ void main(){
         float frame=min(-m,.2); vec2 r=q-vec2(0.,mid);
         bool bar=frame<.055||(!door&&tall<.5&&(abs(r.x)<.028||abs(r.y-win.y*.16)<.024)&&w2>.24);
         float state=w1;
+        // The front of your house: one can look into every room, and one window upstairs is still whole.
+        if(front&&floorNo<1.5) state=floorNo>.5&&(count>2.5?col>floor(count*.5):col<floor(count*.5))?.70:.3;
+#ifndef FILM
+        if(front&&door&&uDoor>.5&&!bar) discard;
+#endif
 #ifdef FILM
         if(uAge<.08+.6*w3){
           vec3 paint=mix(vec3(.74,.72,.66),mix(vec3(.10,.17,.13),vec3(.16,.09,.05),step(.5,fract(s*67.))),step(.62,fract(s*21.)));
@@ -313,7 +321,7 @@ void main(){
           bar=false; door=false; state=9.;
         }
 #endif
-        if(door){ if(state<.55||front){ float plank=fract(r.x*5.); albedo=mix(vec3(.20,.24,.21),vec3(.42,.16,.10),fract(s*29.))*(.6+.6*grain.r)*(.75+.25*smoothstep(.04,.1,plank)); bar=false; state=9.; } else state=.1; }
+        if(door){ if(state<.55||front){ float plank=fract(r.x*5.); albedo=(front?mix(vec3(.045,.135,.37),vec3(.24,.19,.13),smoothstep(.50,.74,grain.g)*.6):mix(vec3(.20,.24,.21),vec3(.42,.16,.10),fract(s*29.)))*(.6+.6*grain.r)*(.75+.25*smoothstep(.04,.1,plank)); bar=false; state=9.; } else state=.1; }
         if(bar){ albedo=mix(vec3(.55,.52,.44),vec3(.20,.15,.10),step(.5,fract(s*21.)))*(.55+.7*grain.r); }
         else if(state<.62){ pane=1; wq=q; wwin=win; wmid=mid; wsize=vec2(cw,fh); wseed=fract(w1*7.7+part);
           // Shards still in the frame catch the light.
@@ -435,6 +443,7 @@ void main(){
 #ifdef FILM
   float old=smoothstep(.04,.9,uAge);
 #else
+  if(indoors(vPos)) discard;
   const float old=1.;
 #endif
   vec4 g=noise4(vPos.xz*3.3), w=noise4(vPos.xz*.55), fine=noise4(vPos.xz*13.); vec3 n=vec3(0.,1.,0.); vec3 c; float gloss=.05+.30*(1.-old);
@@ -505,6 +514,9 @@ vec3 land(vec2 p,vec4 g,vec4 w,vec4 fine,float lod){
 }
 #endif
 void main(){
+#ifndef FILM
+  if(indoors(vPos)) discard;
+#endif
   vec2 p=vPos.xz; vec4 g=noise4(p*3.1), w=noise4(p*.5), fine=noise4(p*15.); vec3 n=normalize(vNor);
   float lod=max(length(dFdx(p)),length(dFdy(p)));
   // Ripples, bent by slow noise.
@@ -563,6 +575,9 @@ ${waterGlsl}
 uniform float uGlow; uniform vec3 uTint;
 varying vec3 vPos, vNor, vColor, vLocal; varying vec4 vMat; varying float vSeed;
 void main(){
+#ifdef MANY
+  if(indoors(vPos)) discard;
+#endif
   vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n;
 #ifdef FADE
   if(clearOf(vPos,.5,1.7)<hash2(floor(gl_FragCoord.xy))) discard;

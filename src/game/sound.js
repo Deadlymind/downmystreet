@@ -1,4 +1,8 @@
 // Every sound is made here, from noise and simple tones.
+
+/** The tune of the rafts, in eighths; 0 is a rest. It is older than anybody up there knows. */
+export const TUNE = [587, 0, 740, 880, 740, 587, 494, 0, 587, 740, 587, 494, 587, 0, 494, 440, 494, 587, 660, 0, 554, 440, 554, 660];
+
 export class Sound {
   constructor() {
     this.on = true;
@@ -293,6 +297,71 @@ export class Sound {
     this.tone(2350, { long: 0.16, loud: 0.05, type: "triangle", wet: 0.15 });
     this.tone(3710, { long: 0.09, loud: 0.03, wet: 0.15 });
   }
+  /** The front door on its old hinges. */
+  creak(shut = false) {
+    for (let i = 0; i < 11; i++) {
+      const k = shut ? 1 - i / 10 : i / 10;
+      this.tone(118 + 96 * Math.sin(k * 2.6) + Math.random() * 14, { at: i * (shut ? 0.12 : 0.19) + Math.random() * 0.05, to: 150 + 60 * k, long: 0.2 + Math.random() * 0.12, loud: 0.05 + 0.05 * Math.sin(k * 3.1), type: "sawtooth", attack: 0.05, wet: 0.9, low: 760 });
+    }
+    if (!shut) return;
+    this.tone(74, { at: 1.42, to: 52, long: 0.5, loud: 0.34, wet: 0.8 });
+    this.burst({ at: 1.42, long: 0.12, loud: 0.3, from: 900, to: 260, wet: 0.7 });
+  }
+  /** The rubber ring of the eye against wood. */
+  tap() {
+    this.tone(190 + Math.random() * 60, { to: 120, long: 0.1, loud: 0.12, wet: 0.5 });
+  }
+  /** A key of the piano, after three hundred years in the sea. */
+  key(f) {
+    this.tone(f, { long: 2.6, loud: 0.17, type: "triangle", wet: 0.75 });
+    this.tone(f * 1.006, { long: 2.2, loud: 0.07, wet: 0.75 });
+    this.tone(f * 2.98, { long: 0.5, loud: 0.028, wet: 0.8 });
+    this.burst({ long: 0.05, loud: 0.12, from: 700, to: 300, wet: 0.4 });
+  }
+  /** The rafts answer over the radio. */
+  radio() {
+    TUNE.forEach((f, i) => {
+      if (!f) return;
+      this.tone(f, { at: i * 0.265, long: 0.5, loud: 0.09, type: "square", low: 1500, attack: 0.02, wet: 0.08 });
+      if (i % 6 === 0) this.tone(f / 2, { at: i * 0.265, long: 0.9, loud: 0.06, type: "triangle", wet: 0.08 });
+    });
+  }
+  /** The eye comes up into the air, or goes under again. */
+  dip(up) {
+    this.burst({ long: up ? 0.5 : 0.7, loud: 0.26, from: up ? 2400 : 1500, to: up ? 700 : 220, wet: 0.35 });
+    for (let i = 0; i < (up ? 4 : 7); i++) this.bubble(0.06 + Math.random() * 0.5);
+  }
+  drip() {
+    const f = 1250 + Math.random() * 900;
+    this.tone(f, { to: f * 1.45, long: 0.07, loud: 0.06, wet: 0.9 });
+    this.tone(f * 0.52, { at: 0.05, to: f * 0.8, long: 0.09, loud: 0.035, wet: 0.9 });
+  }
+  /** Six legs and a cup. */
+  clicks() {
+    for (let i = 0; i < 9; i++) this.tone(2300 + Math.random() * 900, { at: i * 0.07 + Math.random() * 0.03, long: 0.03, loud: 0.05, type: "triangle", wet: 0.3 });
+  }
+  bloop() {
+    this.tone(240, { to: 520, long: 0.16, loud: 0.2, wet: 0.5 });
+    this.tone(420, { at: 0.2, to: 190, long: 0.3, loud: 0.2, wet: 0.5 });
+    for (let i = 0; i < 6; i++) this.bubble(0.4 + Math.random() * 0.7);
+  }
+  /** The lid of the tin box. */
+  lid() {
+    [1730, 2610, 3480].forEach((f, i) => this.tone(f, { at: 0.12 + i * 0.03, to: f * 0.985, long: 0.7 - i * 0.12, loud: 0.06, type: "triangle", wet: 0.5 }));
+    this.burst({ at: 0.1, long: 0.3, loud: 0.14, from: 5200, to: 2400, type: "bandpass", wet: 0.4 });
+  }
+  paper() {
+    for (let i = 0; i < 6; i++) this.burst({ at: i * 0.13 + Math.random() * 0.05, long: 0.13, loud: 0.09, from: 6200, to: 3600, type: "bandpass", wet: 0.25 });
+  }
+  /** The hose reels in. */
+  reel(long) {
+    this.burst({ long: long + 0.3, loud: 0.2, from: 500, to: 1300, type: "bandpass", wet: 0.4 });
+    for (let i = 0; i < long * 11; i++) this.tone(330 + i * 6, { at: i / 11, long: 0.05, loud: 0.05, type: "square", low: 900, wet: 0.3 });
+  }
+  /** The painted stars. */
+  glow() {
+    [440, 554, 659, 880, 1109].forEach((f, i) => this.tone(f, { at: i * 0.22, long: 3.4, loud: 0.06, attack: 0.5, wet: 0.95 }));
+  }
   /** A voice through an old speaker: rhythm and pitch, no words. */
   voice(text) {
     if (!this.ctx) return 0;
@@ -329,11 +398,16 @@ export class Sound {
   }
 
   /** Keeps the beds, the engine and the music going. */
-  update({ under, thrust, beast, playing, layers, film }) {
+  update({ under, thrust, beast, playing, layers, film, air = false }) {
     if (!this.ctx) return;
     const t = this.now;
+    // In the last air under the ceiling it is quiet, and something drips.
+    if (air && t > (this.nextDrip ?? 0)) {
+      this.nextDrip = t + 1.4 + Math.random() * 3;
+      this.drip();
+    }
     const soft = (param, value, time = 0.25) => param.setTargetAtTime(value, t, time);
-    soft(this.deepBed.gain, under ? 0.11 : 0, 0.4);
+    soft(this.deepBed.gain, under ? (air ? 0.03 : 0.11) : 0, 0.4);
     soft(this.seaBed.gain, under ? 0 : film?.sea ?? 0.15, 0.4);
     soft(this.engine.gain, playing ? 0.028 + thrust * 0.075 : 0, 0.2);
     soft(this.engineLow.frequency, 130 + thrust * 260, 0.2);
@@ -345,7 +419,7 @@ export class Sound {
     soft(this.rumble.gain, (film?.rumble ?? 0) * 0.42, 0.35);
     soft(this.rush.gain, (film?.rush ?? 0) * 0.34, 0.25);
     soft(this.rushBand.frequency, 500 + (film?.rush ?? 0) * 900, 0.4);
-    if (under && t > this.nextBubble) {
+    if (under && !air && t > this.nextBubble) {
       this.nextBubble = t + 0.5 + Math.random() * 3.2;
       for (let i = 0; i < 1 + Math.random() * 4; i++) this.bubble(i * (0.05 + Math.random() * 0.06));
     }
@@ -369,8 +443,7 @@ export class Sound {
         const at = this.nextNote - t;
         if (beat === 0) this.tone(chord[0], { at, long: 1.5, loud: 0.17, type: "triangle", wet: 0.25 });
         if (layers > 1 && (beat === 2 || beat === 4)) for (const f of chord.slice(1)) this.tone(f, { at, long: 0.32, loud: 0.06, type: "sawtooth", low: 1100, wet: 0.25 });
-        const tune = [587, 0, 740, 880, 740, 587, 494, 0, 587, 740, 587, 494, 587, 0, 494, 440, 494, 587, 660, 0, 554, 440, 554, 660];
-        const f = tune[(this.step + (Math.floor(this.step / 24) % 2) * 6) % 24];
+        const f = TUNE[(this.step + (Math.floor(this.step / 24) % 2) * 6) % 24];
         if (layers > 2 && f) this.tone(f, { at, long: 0.75, loud: 0.12, type: "triangle", attack: 0.03, wet: 0.35 });
         if (layers > 3 && beat % 2 === 1 && f) this.tone(f * 2, { at, long: 0.5, loud: 0.045, wet: 0.5 });
         if (layers > 3 && beat % 3 === 0) this.burst({ at, long: 0.06, loud: 0.06, from: 5200, to: 3000, type: "highpass", wet: 0.1 });

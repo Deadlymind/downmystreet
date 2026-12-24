@@ -204,7 +204,10 @@ function village() {
 
   house(-3, 1, 0.24, 4.6, 3.8, 2.7, "#7d2f22", 0);
   house(-11.4, -2.2, 0.5, 5, 4.2, 4.9, "#1f4c55", 1, "gable", true);
-  house(6.2, -3.8, -0.22, 5.4, 4.0, 2.9, "#a8792d", 2, "round");
+  const yellow = house(6.2, -3.8, -0.22, 5.4, 4.0, 2.9, "#a8792d", 2, "round");
+  // Between its window and its door hangs a board with nothing on it yet, and a lamp above it.
+  s.box(1.3, 0.96, 0.05, WOOD, yellow(0.07, 1.95, 2.05, { gloss: 0.1 }));
+  s.box(0.05, 0.05, 0.34, DARK, yellow(0.07, 2.62, 2.17)).tube(0.05, 0.17, 0.16, "#1f4c55", yellow(0.07, 2.56, 2.32, { gloss: 0.6 }), 12);
   house(-4.6, -9.8, 0.12, 5.2, 4.4, 5.2, "#c4b48e", 3, "gable", true);
   house(3.6, -12.6, -0.4, 4.2, 3.6, 2.8, "#3f5a3a", 4);
   house(-18.6, -9.4, 0.7, 4.6, 3.8, 3, "#8a4a30", 5, "flat");
@@ -273,7 +276,7 @@ function village() {
   s.turned([[0.001, -0.1], [0.5, -0.02], [0.72, 0.2], [0.78, 0.42], [0.72, 0.42], [0.62, 0.2], [0.001, 0.06]], "#7a5a34", { at: [2.4, 0.12, 5.4], size: [1, 1, 2.3], turn: [0, 0.8, 0], gloss: 0.2 }, 18);
   for (let i = 0; i < 9; i++) s.tube(0.3, 0.3, 0.8, [RUST, "#1f4a55", "#8a5a1c"][i % 3], { at: [-14 + r() * 28, 0.1, 6 + r() * 4], turn: [Math.PI / 2, r() * 3, 0], gloss: 0.4, grow: 0.5 }, 12);
   built();
-  return { s, panes, lights, strings, bulbs, stages };
+  return { s, panes, lights, strings, bulbs, stages, wall: yellow(0.07, 1.95, 2.083) };
 }
 
 function buoyShape() {
@@ -301,7 +304,7 @@ export class Surface {
       mesh.userData.shadow = shadow;
       return mesh;
     };
-    const { s, panes, lights, strings, stages } = village();
+    const { s, panes, lights, strings, stages, wall } = village();
     this.stages = stages;
     this.village = new THREE.Group();
     this.village.position.set(-13.4, 0, -14.2);
@@ -311,6 +314,16 @@ export class Surface {
     this.panes = panes.map((one) => make(one, 0.012));
     this.strings = make(strings, 0.02);
     this.village.add(...this.panes, this.strings);
+    // Room for one sheet of paper.
+    const paper = new THREE.PlaneGeometry(1.2, 0.85);
+    const at = paper.attributes.position;
+    paper.setAttribute("aBox", new THREE.Float32BufferAttribute(Array.from({ length: at.count }, (_, i) => [at.getX(i) + 0.6, at.getY(i) + 0.425, 1.2, 0.85]).flat(), 4));
+    paper.setAttribute("aKind", new THREE.Float32BufferAttribute(Array.from({ length: at.count }, () => [0.417, 0]).flat(), 2));
+    this.sheet = new THREE.Mesh(paper, boardMaterial(null, { uWear: { value: 0 }, uBulb: { value: 0.6 } }).picture);
+    this.sheet.position.set(...wall.at);
+    this.sheet.rotation.set(wall.turn[0], wall.turn[1], 0.015);
+    this.sheet.visible = false;
+    this.village.add(this.sheet);
     this.roomLights = lights;
     // One for every room, and the last one for the strings of bulbs.
     this.lit = new Array(ROOMS + 1).fill(0);
@@ -372,6 +385,24 @@ export class Surface {
     pen.textBaseline = "alphabetic";
     pen.fillText(name, w / 2, h / 2 + size * 0.335);
     this.texture.needsUpdate = true;
+  }
+
+  /** Puts a drawing on the wall of the yellow hut, or takes it down. */
+  hang(drawing) {
+    const { uAtlas } = this.sheet.material.uniforms;
+    if (!drawing || this.drawing !== drawing) uAtlas.value?.dispose();
+    if (drawing && this.drawing !== drawing) {
+      const small = document.createElement("canvas");
+      small.width = 724;
+      small.height = 512;
+      small.getContext("2d").drawImage(drawing, 0, 0, small.width, small.height);
+      uAtlas.value = new THREE.CanvasTexture(small);
+      uAtlas.value.colorSpace = THREE.SRGBColorSpace;
+      uAtlas.value.anisotropy = 8;
+    }
+    if (!drawing) uAtlas.value = null;
+    this.drawing = drawing ?? null;
+    this.sheet.visible = !!drawing;
   }
 
   /** Lights a room, or the strings of bulbs with the number after the last room. */

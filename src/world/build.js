@@ -407,6 +407,7 @@ function band(mesh, line, width, y, info) {
 }
 
 export function groundMaker(town) {
+  const { front } = town.gate;
   return (x, z) => {
     let y = sandAt(x, z);
     let near = 9;
@@ -418,6 +419,11 @@ export function groundMaker(town) {
     }
     // Sand gathers against the walls.
     if (near < 4) y += (1 - near / 4) ** 2 * (0.35 + noise2(x * 0.12 + 40, z * 0.12) * 0.9);
+    // But it has never closed your front door.
+    if (front) {
+      const far = Math.hypot(x - front.x, z - front.z);
+      if (far < 3.4) y = Math.min(y, 0.1 + Math.max(0, (far - 1.1) / 2.3) ** 1.5 * 1.9);
+    }
     return y;
   };
 }
@@ -453,11 +459,12 @@ export function buildWorld(town) {
 
   // A few flagstones from your front door to the street.
   const { gate } = town;
+  const door = gate.front ?? { x: gate.wx, z: gate.wz };
   let walk = 0;
   if (!gate.roof) {
-    const [x, z] = [(d) => gate.wx + gate.nx * d, (d) => gate.wz + gate.nz * d];
+    const [x, z] = [(d) => door.x + gate.nx * d, (d) => door.z + gate.nz * d];
     for (walk = 1; walk < 13 && !town.pavedAt(x(walk), z(walk), -0.4) && !town.houseAt(x(walk + 0.5), z(walk + 0.5)); ) walk += 0.5;
-    if (walk > 1.4) band(streets, [gate.wx, gate.wz, x(walk), z(walk)], 1.24, 0.033, [0.37, 1, 1.24, 0]);
+    if (walk > 1.4) band(streets, [door.x, door.z, x(walk), z(walk)], 1.24, 0.033, [0.37, 1, 1.24, 0]);
   }
 
   // The sand.
@@ -648,7 +655,7 @@ export function buildWorld(town) {
       const [ux, uz] = [(ring[j] - ring[i]) / long, (ring[j + 1] - ring[i + 1]) / long];
       const t = 0.7 + seed() * 0.8;
       const [x, z] = [ring[i] + ux * t + uz * 0.62, ring[i + 1] + uz * t - ux * 0.62];
-      if (Math.hypot(x - gate.wx, z - gate.wz) < 1.5 || lawnAt(x, z) < 0.35 || !clearOfWalls(x, z, 0.4)) continue;
+      if (Math.hypot(x - door.x, z - door.z) < 1.5 || lawnAt(x, z) < 0.35 || !clearOfWalls(x, z, 0.4)) continue;
       if (town.pavedAt(x, z, 0.4)) continue;
       const size = 0.7 + seed() * 0.7;
       add(loose.bushes, x, lie(x, z), z, seed() * 6.3, size, size * (0.8 + seed() * 0.5), size, seed());
@@ -659,8 +666,8 @@ export function buildWorld(town) {
       for (let dz = -33; dz < 33; dz += 0.62) {
         const [x, z] = [gate.wx + gate.nx * 9 + dx + seed() * 0.6, gate.wz + gate.nz * 9 + dz + seed() * 0.6];
         if (Math.hypot(dx, dz) > 33 || lawnAt(x, z) < 0.5) continue;
-        const along = (x - gate.wx) * gate.nx + (z - gate.wz) * gate.nz;
-        if (along > -0.3 && along < walk + 0.3 && Math.abs((x - gate.wx) * gate.nz - (z - gate.wz) * gate.nx) < 0.78) continue;
+        const along = (x - door.x) * gate.nx + (z - door.z) * gate.nz;
+        if (along > -0.3 && along < walk + 0.3 && Math.abs((x - door.x) * gate.nz - (z - door.z) * gate.nx) < 0.78) continue;
         if (town.pavedAt(x, z, 0.2) || town.houseAt(x, z) || town.waterAt(x, z)) continue;
         const size = 0.7 + seed() * 0.8;
         add(loose.tufts, x, lie(x, z), z, seed() * 6.3, size, size * (0.7 + seed() * 0.7), size, seed());

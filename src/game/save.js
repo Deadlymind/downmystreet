@@ -13,7 +13,7 @@ function clean(one) {
   const lon = Number(one?.lon);
   if (!(Math.abs(lat) <= 85) || !(Math.abs(lon) <= 180) || !Array.isArray(one.home)) return null;
   const home = one.home.filter((key) => typeof key === "string").slice(0, 7);
-  return { id: idOf({ lat, lon }), lat, lon, title: words(one.title), sign: words(one.sign), detail: words(one.detail), town: words(one.town), name: words(one.name) || words(one.title), home, of: whole(one.of, 7), guest: !!one.guest, met: !!one.met, taught: !!one.taught, dives: whole(one.dives, 9999) };
+  return { id: idOf({ lat, lon }), lat, lon, title: words(one.title), sign: words(one.sign), detail: words(one.detail), town: words(one.town), name: words(one.name) || words(one.title), home, of: whole(one.of, 7), guest: !!one.guest, met: !!one.met, taught: !!one.taught, dives: whole(one.dives, 9999), been: !!one.been, drawing: !!one.drawing };
 }
 
 /** Every town with something brought home, the last one first. */
