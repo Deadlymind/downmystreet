@@ -21,7 +21,10 @@ export const shared = {
   uNoise: { value: null },
   uCaustic: { value: null },
   uPing: { value: new THREE.Vector4(0, 0, 0, 99) },
+  // 1 while there is daylight; the last dives go down at night. The sky above follows.
   uDay: { value: 1 },
+  // The old car that is awake: where it stands (x, z), and whether its lights are on.
+  uLure: { value: new THREE.Vector4(0, 9999, 0, 0) },
   uSubPos: { value: new THREE.Vector3() },
   // The palette of the sea: far down, far down looking up, near the surface, near the surface looking up.
   uLow: { value: new THREE.Vector3(0.0038, 0.0275, 0.04) },
@@ -114,18 +117,44 @@ float clearOf(vec3 p,float inner,float outer){
   return min(tube,seen);
 }
 
-/** The evening sky. */
+#ifndef FILM
+/** How far the night has come. */
+float nightly(){ return smoothstep(.96,.36,uDay); }
+/** The moon stands beside the place where the sun went down. */
+vec3 moonAt(){ vec2 s=normalize(uSun.xz); return normalize(vec3(s.x*.965-s.y*.262,.335,s.y*.965+s.x*.262)); }
+#endif
+
+/** The evening sky, and the night after it. */
 vec3 duskSky(vec3 d){
   float h=max(d.y,0.); float to=clamp(dot(normalize(d.xz+vec2(1e-4)),normalize(uSun.xz)),-1.,1.); float s=pow(max(to*.5+.5,0.),2.6);
   vec3 c=mix(vec3(.040,.088,.165),vec3(.006,.016,.046),smoothstep(.0,.52,h));
   c=mix(c,mix(vec3(.060,.100,.160),vec3(.46,.20,.115),s),exp(-h*8.5));
-  c+=vec3(1.7,.50,.12)*exp(-h*22.)*pow(max(to,0.),10.)*.95+vec3(1.,.30,.10)*exp(-h*10.)*pow(max(to,0.),5.)*.22;
+  #ifndef FILM
+  float night=nightly(), dark=1.-.97*night; vec3 moon=moonAt(); float mu=clamp(dot(d,moon),-1.,1.); c=mix(c,c*vec3(.13,.22,.44)+vec3(.0010,.0030,.0085),night);
+  #else
+  const float dark=1.;
+  #endif
+  c+=(vec3(1.7,.50,.12)*exp(-h*22.)*pow(max(to,0.),10.)*.95+vec3(1.,.30,.10)*exp(-h*10.)*pow(max(to,0.),5.)*.22)*dark;
   vec2 q=d.xz/(h+.10); float n=noise4(q*vec2(1.6,4.6)+vec2(uSkyTime*.012,3.)).r*.62+noise4(q*vec2(5.,11.)+vec2(uSkyTime*.02,0.)).g*.38;
   float cloud=smoothstep(.50,.80,n)*smoothstep(.015,.10,h)*smoothstep(.85,.22,h);
-  c=mix(c,mix(vec3(.040,.060,.105),vec3(1.05,.34,.16),s*exp(-h*4.)),cloud*.80);
+  vec3 lined=mix(vec3(.040,.060,.105),vec3(1.05,.34,.16),s*exp(-h*4.));
+  #ifndef FILM
+  lined=mix(lined,vec3(.010,.017,.032)+vec3(.20,.25,.32)*exp((mu-1.)*22.),night);
+  #endif
+  c=mix(c,lined,cloud*.80);
   // The first stars.
   vec2 a=vec2(atan(d.x,d.z)*46.+(uSkyTime-uTime)*.7,d.y*52.); vec2 cell=floor(a); vec2 f=fract(a)-.5; float r=hash2(cell); vec2 o=vec2(fract(r*71.3),fract(r*913.1))-.5;
-  c+=vec3(.75,.85,1.)*smoothstep(.055,.0,length(f-o*.7))*step(.80,r)*smoothstep(.16,.6,h)*(1.-cloud)*(.35+.4*sin(uTime*(1.+r*2.)+r*90.)+.35);
+  float stars=.80, low1=.16;
+  #ifndef FILM
+  stars-=.30*night; low1-=.12*night;
+  #endif
+  c+=vec3(.75,.85,1.)*smoothstep(.055,.0,length(f-o*.7))*step(stars,r)*smoothstep(low1,.6,h)*(1.-cloud)*(.35+.4*sin(uTime*(1.+r*2.)+r*90.)+.35);
+  #ifndef FILM
+  if(night>.01){
+    vec3 side=normalize(cross(moon,vec3(0.,1.,0.))); vec2 face=vec2(dot(d,side),dot(d,cross(side,moon)))/.034; float seas=noise4(face*3.1+9.).r*.6+noise4(face*7.+4.).g*.4;
+    c+=night*(vec3(.92,.96,1.)*smoothstep(1.,.93,length(face))*step(0.,mu)*(.55+1.1*smoothstep(.70,.36,seas))*(1.-cloud*.75)+vec3(.30,.38,.50)*(exp((mu-1.)*420.)*.55+exp((mu-1.)*34.)*.10));
+  }
+  #endif
   return c;
 }
 
@@ -191,7 +220,11 @@ float caustics(vec3 pos){
 /** Light above the water: the last of the sunset and whatever windows are lit. */
 vec3 dusk(vec3 albedo,vec3 n,vec3 pos,float gloss){
   vec3 view=normalize(uCam-pos); vec3 r=reflect(-view,n); float rim=pow(clamp(1.-dot(n,view),0.,1.),4.);
-  vec3 c=albedo*(mix(vec3(.040,.050,.075),vec3(.085,.130,.225),n.y*.5+.5)*1.25+vec3(1.05,.37,.15)*max(dot(n,normalize(uSun+vec3(0.,.12,0.))),0.)*1.05);
+  vec3 around1=mix(vec3(.040,.050,.075),vec3(.085,.130,.225),n.y*.5+.5)*1.25, warm=vec3(1.05,.37,.15)*1.05, from1=normalize(uSun+vec3(0.,.12,0.));
+  #ifndef FILM
+  float night=nightly(); around1*=mix(vec3(1.),vec3(.34,.42,.58),night); warm=mix(warm,vec3(.17,.235,.33),night); from1=normalize(mix(from1,moonAt(),night));
+  #endif
+  vec3 c=albedo*(around1+warm*max(dot(n,from1),0.));
   c+=duskSky(vec3(r.x,abs(r.y)+.02,r.z))*(rim*.7+.05)*(.2+gloss*.9);
   for(int i=0;i<POINTS;i++){ vec3 v=uPoint[i].xyz-pos; float d=length(v), reach=uPoint[i].w; if(d<reach){ float f=1.-d/reach; vec3 l=v/d; c+=uPointColor[i]*(albedo*(max(dot(n,l),0.)*.9+.1)+pow(max(dot(n,normalize(l+view)),0.),60.)*gloss)*f*f/(1.+d*d*.06); } }
   return c;

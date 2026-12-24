@@ -50,6 +50,36 @@ function towards(x, y, z, level) {
   return Math.hypot(dx, y - p.y, dz);
 }
 
+/** A way between towers that are too high to swim over: corners of a grid at one height. */
+function around(from, to, high) {
+  const size = 6;
+  const cell = (v) => Math.round(v / size);
+  const [ax, az, bx, bz] = [cell(from.x), cell(from.z), cell(to.x), cell(to.z)];
+  const [x0, x1, z0, z1] = [Math.min(ax, bx) - 25, Math.max(ax, bx) + 25, Math.min(az, bz) - 25, Math.max(az, bz) + 25];
+  const key = (i, j) => (i - x0) * 4096 + (j - z0);
+  const back = new Map([[key(ax, az), null]]);
+  let edge = [[ax, az]];
+  while (edge.length) {
+    const next = [];
+    for (const [i, j] of edge) {
+      if (i === bx && j === bz) {
+        const way = [];
+        for (let at = [i, j]; at; at = back.get(key(...at))) way.unshift({ x: at[0] * size, z: at[1] * size });
+        return way.filter((_, n) => n % 3 === 2);
+      }
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const [u, v] = [i + di, j + dj];
+        if (u < x0 || u > x1 || v < z0 || v > z1 || back.has(key(u, v))) continue;
+        if (!(u === bx && v === bz) && g.solid.blocked(u * size, v * size, high, 3.2)) continue;
+        back.set(key(u, v), [i, j]);
+        next.push([u, v]);
+      }
+    }
+    edge = next;
+  }
+  return [];
+}
+
 /** Swims over the roofs to a place and sinks down to it. */
 export function swim(x, y, z, { near = 3, most = 120, dodge = true } = {}) {
   let high = 0;
@@ -57,16 +87,31 @@ export function swim(x, y, z, { near = 3, most = 120, dodge = true } = {}) {
     const { p } = g.pilot;
     high = Math.max(high, g.solid.topAt(p.x + (x - p.x) * k, p.z + (z - p.z) * k));
   }
-  const roof = Math.min(86, Math.max(high + 5, y + 2));
+  let roof = Math.max(high + 5, y + 2);
+  let way = [];
+  if (high > 78) for (roof of [62, 44, 76, 28]) if ((way = around(g.pilot.p, { x, z }, roof)).length) break;
   let over = Math.hypot(g.pilot.p.x - x, g.pilot.p.z - z) < 7;
   const start = g.time;
+  let [best, since, tight] = [Infinity, g.time, 3.4];
   go(most, 1 / 30, () => {
     const { p } = g.pilot;
     const flat = Math.hypot(p.x - x, p.z - z);
-    if (flat < 3.4) over = true;
+    // Caught behind a broken wall: up again, and down right above the place.
+    const left = Math.hypot(flat, p.y - y);
+    if (left < best - 0.5) [best, since] = [left, g.time];
+    else if (over && g.time - since > 5) [over, best, since, tight] = [false, Infinity, g.time, 1.7];
+    if (flat < tight && (tight > 3 || p.y > roof - 4)) over = true;
     if (flat > 12) over = false;
-    const far = towards(x, over ? y : roof, z, !over && p.y < roof - 3 && flat < 30);
-    if (dodge && g.stalker.state === "hunt" === g.pilot.lampOn) g.toggleLamp();
+    while (way.length && Math.hypot(p.x - way[0].x, p.z - way[0].z) < 7) way.shift();
+    const to = over || !way.length ? { x, z } : way[0];
+    const rise = way.length && Math.abs(p.y - roof) > 6;
+    const far = towards(rise ? p.x : to.x, over ? y : roof, rise ? p.z : to.z, !over && p.y < roof - 3 && flat < 30);
+    // The last metres need a steady hand.
+    if (tight < 3 && flat < 6) [g.pilot.v.x, g.pilot.v.z] = [(x - p.x) * 0.8, (z - p.z) * 0.8];
+    // Dark until it has given up, like anybody would after the first bite.
+    const { stalker } = g;
+    const danger = ["hunt", "search"].includes(stalker.state) || (stalker.state === "roam" && stalker.calm <= 0 && stalker.far < 45);
+    if (dodge && danger === g.pilot.lampOn) g.toggleLamp();
     return (over && far < near) || !["dive"].includes(g.mode);
   });
   g.input.release();
@@ -87,42 +132,84 @@ export function take(i) {
   return { find: target.name, state: target.state, ...trip };
 }
 
-/** The whole game, from the dive to the feast. */
-export async function whole({ each = 9 } = {}) {
-  const out = [];
-  if (g.mode === "title") g.dive();
-  go(6);
-  const up = () => {
-    const { gate } = g.town;
-    const trip = swim(gate.x + gate.nx * 2, 89.8, gate.z + gate.nz * 2, { near: 0.1, most: 90 });
-    out.push({ up: trip.mode, took: trip.took, air: trip.air });
-    go(22, 1 / 30, () => !document.getElementById("card").hidden);
+/** What happened to the boat, counted from the sounds of the game. */
+const events = { hunt: 0, bite: 0, crunch: 0, slip: 0, horn: 0 };
+for (const kind of Object.keys(events)) {
+  const play = g.sound[kind].bind(g.sound);
+  g.sound[kind] = (...a) => {
+    events[kind]++;
+    play(...a);
   };
-  for (let i = 0; i < g.targets.length; i++) {
-    out.push(take(i));
-    if (i === 0) go(18);
-    if (i === 1) {
-      up();
-      if (g.mode === "surface") {
-        g.dive();
-        document.getElementById("card").hidden = true;
-        go(6);
+}
+
+/** Straight up where the sea is open, until the card with the next question is there. */
+export function up() {
+  const { p } = g.pilot;
+  let at = null;
+  for (let r = 0; r < 60 && !at; r += 5) for (let a = 0; a < 12 && !at; a++) {
+    const [x, z] = [p.x + Math.sin(a * 0.5236) * r, p.z + Math.cos(a * 0.5236) * r];
+    if (g.solid.topAt(x, z) < p.y - 1 || g.solid.topAt(x, z) < 12) at = { x, z };
+  }
+  const trip = swim(at?.x ?? p.x, 89.8, at?.z ?? p.z, { near: 0.1, most: 120 });
+  go(26, 1 / 30, () => !document.getElementById("card").hidden);
+  return trip;
+}
+/** One dive like a careful person would do it: the nearest thing first, and home in time. */
+export function trip({ lure = false } = {}) {
+  document.getElementById("card").hidden = true;
+  const before = { ...events };
+  const start = { round: g.round, tank: g.airMax, home: g.delivered };
+  g.dive();
+  go(6);
+  const got = [];
+  while (g.mode === "dive") {
+    const { p, speed } = g.pilot;
+    const open = g.targets.map((one, i) => ({ one, i, far: one.find.home.distanceTo(p) })).filter(({ one }) => one.state === "waiting" && one.known);
+    open.sort((a, b) => a.far - b.far);
+    if (!open.length) {
+      // The next one is marked some seconds after the photo.
+      if (g.wanted.every((one) => one.state !== "waiting")) break;
+      go(2);
+      continue;
+    }
+    const { one, i, far } = open[0];
+    const back = Math.hypot(one.find.home.x - g.town.gate.x, one.find.home.z - g.town.gate.z);
+    const needs = far / (6 * speed) + 90 / 3.4 + 22;
+    if (got.length && g.airLeft < needs) break;
+    // The old divers' trick, if a car stands nearby and the Night Bus is around.
+    if (lure && g.met && !g.lure && g.stalker.far < 120 && g.stalker.calm <= 0) {
+      const car = g.carNear(90);
+      if (car) {
+        swim(car.x, Math.max(car.y + 5, 6), car.z, { near: g.reach - 2, most: 25 });
+        if (g.mode === "dive") g.ping();
       }
     }
-    if (out.length > each) break;
+    const { took, state } = take(i);
+    got.push(`${one.name} ${Math.round(back)} m out: ${state} after ${took} s`);
+    if (got.length > 9) break;
   }
-  up();
+  const air = Math.round(g.airLeft);
+  if (g.mode === "dive") up();
+  else go(26, 1 / 30, () => !document.getElementById("card").hidden);
+  const met = Object.fromEntries(Object.entries(events).map(([kind, n]) => [kind, n - before[kind]]).filter(([, n]) => n));
+  return { trip: start.round + 1, tank: start.tank, turnedAt: air, left: Math.round(g.airLeft), brought: g.delivered - start.home, got, met, card: document.getElementById("card-title").textContent };
+}
+/** The whole game, trip by trip, from the first dive to the feast. */
+export async function whole({ most = 9, lure = false } = {}) {
+  const out = [];
+  while (g.mode !== "end" && out.length < most) out.push(trip({ lure }));
   return out;
 }
 
 /** Loads any place, dives and stands in front of the house. */
-export async function visit(lat, lon, title = "Test") {
+export async function visit(lat, lon, title = "Test", dive = true) {
   const { search } = await import("/src/map/search.js");
   const [place] = await search(`${lat}, ${lon}`);
   if (g.mode !== "title") g.leave();
   await g.load({ ...place, title });
   g.sign(g.name);
   document.getElementById("start").hidden = true;
+  if (!dive) return { name: g.name, houses: g.town.buildings.length, finds: g.town.finds.map((one) => `${one.round + 1} ${one.name}`) };
   g.dive();
   go(6);
   const { gate } = g.town;

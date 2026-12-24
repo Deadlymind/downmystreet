@@ -7,6 +7,8 @@ import { loadTile, metresAt, tilesAround, toWorld, ZOOM } from "./tiles.js";
 export const REACH = 600;
 const LAYERS = ["building", "transportation", "transportation_name", "poi", "landcover", "landuse", "park", "water", "place", "housenumber"];
 
+/** How far from the middle something worth diving for may lie. */
+const FAR = REACH * 0.72;
 /** What people of the floating village can use, and where it would be. */
 export const WANTED = {
   school: { of: ["school", "college", "university"], thing: "bell", what: "the school bell", room: "the schoolroom", charm: 10 },
@@ -14,22 +16,37 @@ export const WANTED = {
   library: { of: ["library", "books"], thing: "books", what: "a watertight chest of books", room: "the reading room", charm: 9 },
   bakery: { of: ["bakery", "pastry", "confectionery"], thing: "tin", what: "a tin of flour, still dry", room: "the bakery", charm: 9 },
   music: { of: ["music", "musical_instrument", "theatre", "arts_centre"], thing: "case", what: "a violin in its case", room: "the dance floor", charm: 9 },
-  cinema: { of: ["cinema"], thing: "case", what: "a film projector", room: "the picture house", charm: 9 },
+  cinema: { of: ["cinema"], thing: "projector", what: "a film projector", room: "the picture house", charm: 9 },
   station: { of: ["station", "train_station", "halt"], thing: "clock", what: "the station clock", room: "the harbour office", charm: 8 },
   worship: { of: ["place_of_worship"], thing: "candles", what: "a box of candles", room: "the night watch", charm: 7 },
   grocery: { of: ["supermarket", "grocery", "convenience", "greengrocer", "marketplace"], thing: "jars", what: "jars of dry seed", room: "the garden", charm: 7 },
-  hospital: { of: ["hospital", "clinic", "doctors"], thing: "medicine", what: "a surgeon's lamp", room: "the sick bay", charm: 6 },
-  post: { of: ["post_office"], thing: "case", what: "a sack of letters, sealed in wax", room: "the post room", charm: 8 },
-  toys: { of: ["toys"], thing: "tin", what: "a tin of toys", room: "the nursery", charm: 9 },
+  hospital: { of: ["hospital", "clinic", "doctors"], thing: "lamp", what: "a surgeon's lamp", room: "the sick bay", charm: 6 },
+  post: { of: ["post_office"], thing: "letters", what: "a sack of letters, sealed in wax", room: "the post room", charm: 8 },
+  toys: { of: ["toys"], thing: "toys", what: "a tin of toys", room: "the nursery", charm: 9 },
   cafe: { of: ["cafe", "restaurant", "fast_food", "bar", "pub", "ice_cream"], thing: "kettle", what: "a copper kettle", room: "the kitchen", charm: 5 },
-  tools: { of: ["doityourself", "hardware", "car_repair", "bicycle", "car"], thing: "case", what: "a box of tools", room: "the workshop", charm: 6 },
-  lodging: { of: ["hotel", "hostel", "guest_house", "motel"], thing: "tin", what: "a roll of dry blankets", room: "the sleeping raft", charm: 4 },
-  museum: { of: ["museum", "gallery"], thing: "case", what: "a small painting under glass", room: "the long gallery", charm: 7 },
+  tools: { of: ["doityourself", "hardware", "car_repair", "bicycle", "car"], thing: "tools", what: "a box of tools", room: "the workshop", charm: 6 },
+  lodging: { of: ["hotel", "hostel", "guest_house", "motel"], thing: "blankets", what: "a roll of dry blankets", room: "the sleeping raft", charm: 4 },
+  museum: { of: ["museum", "gallery"], thing: "painting", what: "a small painting under glass", room: "the long gallery", charm: 7 },
 };
+/** What any house may still have in it. */
 const anywhere = [
-  { thing: "case", what: "a box of tools", room: "the workshop" },
+  { thing: "tools", what: "a box of tools", room: "the workshop" },
   { thing: "kettle", what: "a copper kettle", room: "the kitchen" },
   { thing: "books", what: "a watertight chest of books", room: "the reading room" },
+  { thing: "blankets", what: "a roll of dry blankets", room: "the sleeping raft" },
+  { thing: "case", what: "a violin in its case", room: "the dance floor" },
+  { thing: "toys", what: "a tin of toys", room: "the nursery" },
+  { thing: "jars", what: "jars of dry seed", room: "the garden" },
+  { thing: "candles", what: "a box of candles", room: "the night watch" },
+];
+/** Six things in three rounds, each round further from home: [from, to] in metres. */
+const bands = [
+  [45, 135],
+  [110, 230],
+  [130, 260],
+  [220, 390],
+  [230, 420],
+  [230, 420],
 ];
 
 const widths = { motorway: 13, trunk: 12, primary: 10.5, secondary: 9, tertiary: 7.5, minor: 6, service: 3.6, track: 3, busway: 6, raceway: 9, path: 2.2, rail: 3, transit: 3 };
@@ -54,6 +71,18 @@ function guessHeight(area, density, roll) {
   if (area > 1800) return 6 + roll * 7;
   if (density < 0.24) return area < 380 ? 3.1 + (roll > 0.42 ? 2.9 : 0) + roll * 0.4 : 5 + roll * 5;
   return (2 + Math.floor(roll * 3.6) + (density > 0.4 ? 1 : 0)) * 3.15 + 0.6;
+}
+
+/** For a house with no free spot anywhere around it: the chain ends on its roof, well away from the edge. */
+export function onRoof({ ring, holes, bounds: [x0, z0, x1, z1], x, z }) {
+  const roomAt = (x, z) => (inside(ring, x, z) && !holes.some((hole) => inside(hole, x, z)) ? Math.min(...[ring, ...holes].map((one) => distanceTo(one, x, z))) : -1);
+  let best = { x, z, room: roomAt(x, z) };
+  for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) {
+    const at = { x: x0 + ((x1 - x0) * i) / 12, z: z0 + ((z1 - z0) * j) / 12 };
+    const room = roomAt(at.x, at.z);
+    if (room > best.room + 0.3) best = { ...at, room };
+  }
+  return { score: 0, x: best.x, z: best.z, nx: 0, nz: 1, wx: best.x, wz: best.z - Math.max(1.5, Math.min(3, best.room + 0.5)), roof: true };
 }
 
 export function buildTown(tiles, { lat, lon }) {
@@ -376,7 +405,19 @@ export function buildTown(tiles, { lat, lon }) {
   const taken = new Grid(12);
   const worth = (poi) => (poi.kind ? 0 : 30) + Math.hypot(poi.x, poi.z) * 0.12 + (poi.rank ?? 99) * 0.05;
   const skip = /parking|bollard|gate|waste|bench|information|artwork|charging|recycling|entrance|atm|toilets|shelter|post_box|picnic|fountain|pitch|table_tennis|bus_stop|tram_stop|subway|garden|park$|playground|viewpoint|office$|company|association|telephone|drinking/;
-  for (const poi of pois.filter((one) => one.name).sort((a, b) => worth(a) - worth(b))) {
+  // Every distance keeps a few signs for the places worth diving for, or the streets next door would use them all up.
+  const early = new Set();
+  for (const [from, to] of [[0, 140], [140, 250], [250, FAR]]) {
+    const kinds = {};
+    const here = pois.filter((one) => one.name && one.kind && Math.hypot(one.x, one.z) >= from && Math.hypot(one.x, one.z) < to).sort((a, b) => WANTED[b.kind].charm - WANTED[a.kind].charm || worth(a) - worth(b));
+    let n = 0;
+    for (const poi of here) {
+      if ((kinds[poi.kind] = (kinds[poi.kind] ?? 0) + 1) > 2) continue;
+      early.add(poi);
+      if (++n >= 12) break;
+    }
+  }
+  for (const poi of pois.filter((one) => one.name).sort((a, b) => early.has(b) - early.has(a) || worth(a) - worth(b))) {
     if (signs.length >= 110) break;
     if (skip.test(poi.sort) && !poi.kind) continue;
     if (used.has(poi.name.toLowerCase())) continue;
@@ -465,7 +506,14 @@ export function buildTown(tiles, { lat, lon }) {
     else if (/post_box/.test(poi.sort)) put(things.posts, { x: poi.x, z: poi.z, yaw: roll() * 6.3, seed: roll() }, 0.4);
     else if (/bicycle_parking/.test(poi.sort) && things.bikes.length < 260 && free(poi.x, poi.z, 0.4)) for (let k = 0; k < 2; k++) put(things.bikes, { x: poi.x + (roll() - 0.5) * 2, z: poi.z + (roll() - 0.5) * 2, yaw: roll() * 6.3, seed: roll() }, 0.5);
   }
-  for (const road of roads) {
+  // The streets around your house first, because there is a limit to how many cars are worth keeping.
+  const nearness = ({ line }) => {
+    let best = Infinity;
+    for (let i = 0; i < line.length; i += 2) best = Math.min(best, line[i] ** 2 + line[i + 1] ** 2);
+    return best;
+  };
+  const outward = roads.map((road) => [nearness(road), road]).sort((a, b) => a[0] - b[0]);
+  for (const [, road] of outward) {
     if (!drives.has(road.kind) && road.kind !== "service") continue;
     let lampAt = 6 + roll() * 20;
     let carAt = 4 + roll() * 14;
@@ -527,7 +575,7 @@ export function buildTown(tiles, { lat, lon }) {
     }
     if (gate) break;
   }
-  if (!gate) gate = { score: 0, x: home.x, z: home.z, nx: 0, nz: 1, wx: home.x, wz: home.z - 3, roof: true };
+  if (!gate) gate = onRoof(home);
   for (const name of ["cars", "bikes", "bins"]) things[name] = things[name].filter((one) => Math.hypot(one.x - gate.x, one.z - gate.z) > 5);
 
   for (const list of [things.lamps, things.cars]) list.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
@@ -576,55 +624,84 @@ export function buildTown(tiles, { lat, lon }) {
     }
   }
 
-  // Three places to look for, further and further from home.
+  // Six places to look for, further and further from home.
   const [hx, hz] = [home.x, home.z];
   const finds = [];
-  const kinds = new Set();
-  const candidates = pois
-    .filter((poi) => poi.name && poi.kind && poi.sign && poi.sign.house !== home.id)
-    .map((poi) => ({ poi, far: Math.hypot(poi.sign.x - hx, poi.sign.z - hz), out: Math.hypot(poi.sign.x, poi.sign.z) }))
-    .filter((one) => one.out < REACH * 0.72);
-  const bands = [
-    [55, 150],
-    [120, 250],
-    [200, 400],
-  ];
+  const rooms = new Set();
   const names = new Set();
-  for (const [from, to] of bands) {
+  const candidates = pois
+    .filter((poi) => poi.name && poi.kind && poi.sign && poi.sign.house !== home.id && Math.hypot(poi.sign.x, poi.sign.z) < FAR)
+    .map((poi) => ({ poi, name: shorter(poi.name), x: poi.sign.x, z: poi.sign.z, far: Math.hypot(poi.sign.x - hx, poi.sign.z - hz) }));
+  const roundOf = (i) => (i < 1 ? 0 : i < 3 ? 1 : 2);
+  /** Not on top of each other, and those of one round not at opposite ends of the town. */
+  const crowded = (x, z) => finds.some((find) => Math.hypot(find.x - x, find.z - z) < 48);
+  const stray = (x, z, i) => {
+    const far = finds.filter((find) => find.round === roundOf(i)).map((find) => Math.hypot(find.x - x, find.z - z));
+    return far.length ? Math.max(0, Math.min(...far) - 150) / 26 + Math.max(0, Math.max(...far) - 260) / 40 : 0;
+  };
+  /** Houses with a wall to stand by, the big ones first. */
+  const plain = buildings
+    .filter((house) => house !== home && house.area > 45 && house.base < 2 && Math.hypot(house.x, house.z) < FAR)
+    .map((house) => ({ house, far: Math.hypot(house.x - hx, house.z - hz) }))
+    .sort((a, b) => b.house.area / 400 - a.house.area / 400 || a.far - b.far);
+  const called = (list, street) => list.map((one) => (street ? `${one} on ${street}` : one)).find((one) => !names.has(one)) ?? `${list[0]}, number ${finds.length + 1}`;
+  bands.forEach(([from, to], i) => {
     let best = null;
-    for (const widen of [0, 60, 200]) {
+    for (const widen of [0, 45]) {
       for (const one of candidates) {
         const want = WANTED[one.poi.kind];
-        if (kinds.has(want.room) || names.has(one.poi.name) || one.far < Math.max(38, from - widen) || one.far > to + widen) continue;
-        if (finds.some((find) => Math.hypot(find.x - one.poi.sign.x, find.z - one.poi.sign.z) < 45)) continue;
-        const score = want.charm - Math.abs(one.far - (from + to) / 2) / (to - from);
+        if (rooms.has(want.room) || names.has(one.name) || one.far < Math.max(38, from - widen) || one.far > to + widen || crowded(one.x, one.z)) continue;
+        const score = want.charm - Math.abs(one.far - (from + to) / 2) / (to - from) - stray(one.x, one.z, i);
         if (!best || score > best.score) best = { score, one, want };
       }
       if (best) break;
     }
-    if (!best) continue;
-    const { sign, name, kind } = best.one.poi;
-    kinds.add(best.want.room);
-    names.add(name);
-    finds.push({ kind, name: shorter(name), thing: best.want.thing, what: best.want.what, room: best.want.room, x: sign.x + sign.nx * 1.5, z: sign.z + sign.nz * 1.5, nx: sign.nx, nz: sign.nz, street: streetOf(sign.x, sign.z), house: sign.house });
-  }
-  // A quiet village: use houses on named streets instead.
-  if (finds.length < 3) {
-    const around = buildings
-      .filter((house) => house !== home && house.area > 45 && Math.hypot(house.x, house.z) < REACH * 0.72)
-      .map((house) => ({ house, far: Math.hypot(house.x - hx, house.z - hz) }))
-      .sort((a, b) => b.house.area / 400 - a.house.area / 400 || a.far - b.far);
-    for (const [from, to] of bands) {
-      if (finds.length >= 3) break;
-      const pick = around.find(({ house, far }) => far >= from * 0.7 && far <= to * 1.4 && !finds.some((find) => Math.hypot(find.x - house.x, find.z - house.z) < 50) && wallNear(house.x, house.z, 40, 2.6)?.house);
-      if (!pick) continue;
-      const wall = wallNear(pick.house.x, pick.house.z, 40, 2.6);
-      const street = streetOf(pick.house.x, pick.house.z, 140);
-      const spare = anywhere.find((one) => !finds.some((find) => find.room === one.room)) ?? anywhere[0];
-      finds.push({ kind: "house", name: street ? `The big house on ${street}` : "The big house", ...spare, x: wall.x + wall.nx * 1.5, z: wall.z + wall.nz * 1.5, nx: wall.nx, nz: wall.nz, street, house: wall.house.id });
+    let find = null;
+    if (best) {
+      const { one, want } = best;
+      const { sign } = one.poi;
+      find = { kind: one.poi.kind, name: one.name, thing: want.thing, what: want.what, room: want.room, x: sign.x + sign.nx * 1.5, z: sign.z + sign.nz * 1.5, nx: sign.nx, nz: sign.nz, street: streetOf(sign.x, sign.z), house: sign.house };
+    } else {
+      // Nothing with a name out there: a house on some street, or the open field.
+      const spare = anywhere.find((one) => !rooms.has(one.room)) ?? anywhere[0];
+      for (const widen of [1, 1.35]) {
+        for (const { house, far } of plain) {
+          if (find || far < from / widen || far > to * widen || crowded(house.x, house.z) || stray(house.x, house.z, i) > 3) continue;
+          const wall = wallNear(house.x, house.z, 40, 2.6);
+          if (!wall) continue;
+          const street = streetOf(house.x, house.z, 140);
+          find = { kind: "house", name: called(["The big house", "The old house", "The quiet house", "The last house"], shorter(street)), ...spare, x: wall.x + wall.nx * 1.5, z: wall.z + wall.nz * 1.5, nx: wall.nx, nz: wall.nz, street, house: wall.house.id };
+        }
+        if (find) break;
+      }
+      for (let k = 0; k < 24 && !find; k++) {
+        const a = ((i * 5 + k * 7) % 24) * (Math.PI / 12);
+        const far = (from + to) / 2;
+        const [x, z] = [hx + Math.sin(a) * far, hz + Math.cos(a) * far];
+        if (Math.hypot(x, z) > FAR || crowded(x, z) || !free(x, z, 3) || stray(x, z, i) > 3) continue;
+        const side = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"][Math.round(a / (Math.PI / 4)) % 8];
+        find = { kind: "house", name: called([`The field to the ${side}`, `The fence to the ${side}`, `The far field to the ${side}`], ""), ...spare, x, z, nx: -Math.sin(a), nz: -Math.cos(a), street: streetOf(x, z, 60), house: -1 };
+      }
+    }
+    if (!find) return;
+    find.round = roundOf(i);
+    rooms.add(find.room);
+    names.add(find.name);
+    finds.push(find);
+  });
+  // One for the first dive, two for the next round, and the rest lies furthest out.
+  finds.sort((a, b) => a.round - b.round || Math.hypot(a.x - hx, a.z - hz) - Math.hypot(b.x - hx, b.z - hz));
+  // Where nobody ever parked, the storms have carried some cars in: there must be something to wake when the Night Bus comes.
+  for (const find of finds) {
+    let near = things.cars.filter((car) => Math.hypot(car.x - find.x, car.z - find.z) < 62).length;
+    for (let k = 0; k < 60 && near < 2; k++) {
+      const [a, far] = [roll() * 6.283, 16 + roll() * 42];
+      const [x, z] = [find.x + Math.sin(a) * far, find.z + Math.cos(a) * far];
+      if (Math.hypot(x, z) > REACH * 0.95 || Math.hypot(x - gate.x, z - gate.z) < 12 || !free(x, z, 2.4) || !clear(x, z, 2.2)) continue;
+      put(things.cars, { x, z, yaw: roll() * 6.283, seed: roll() }, 2.2);
+      near++;
     }
   }
-  finds.sort((a, b) => Math.hypot(a.x - hx, a.z - hz) - Math.hypot(b.x - hx, b.z - hz));
   // Nothing stands on top of what you came for.
   const spots = [[gate.x, gate.z, 3.6], [gate.wx + gate.nx * 1.5, gate.wz + gate.nz * 1.5, 3], ...finds.map((find) => [find.x, find.z, 3])];
   const apart = (one) => spots.every(([x, z, r]) => Math.hypot(one.x - x, one.z - z) > r);

@@ -22,10 +22,13 @@ button{cursor:pointer}
 /* The sign of the buoy is the title; this one is for screen readers. */
 h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
-#start,#ready,#card{position:fixed;left:var(--edge);bottom:calc(var(--foot) + 44px);width:min(470px,calc(100vw - var(--edge)*2));display:grid;gap:16px;transition:opacity .5s,transform .5s}
+#start,#ready,#invited,#card{position:fixed;left:var(--edge);bottom:calc(var(--foot) + 44px);width:min(470px,calc(100vw - var(--edge)*2));display:grid;gap:16px;transition:opacity .5s,transform .5s}
 #start{width:min(664px,calc(100vw - var(--edge)*2));grid-template-columns:minmax(0,1fr)}
 #start:has(#answers.found) .lead{display:none}
 .lead{font-size:19px;line-height:1.45;max-width:34em;text-wrap:pretty}
+/* Lit windows shine on the water right behind these words. */
+#start,#ready,#invited,#credits{text-shadow:0 0 3px #04141b,0 0 9px #04141b,0 0 18px #04141bcc}
+#start .plate,#start .sign,#answers.found button,.enamel{text-shadow:none}
 label{display:block;font-weight:600;margin-bottom:7px}
 .plate{display:flex;gap:0;padding:4px;background:var(--white);border-radius:9px;box-shadow:0 0 0 2px var(--ink)}
 .plate input{flex:1;min-width:0;height:52px;border:3px solid var(--enamel);border-right:0;border-radius:6px 0 0 6px;background:var(--white);color:var(--ink);padding:0 14px;font:600 25px/1 var(--sign);letter-spacing:.005em}
@@ -43,8 +46,20 @@ label{display:block;font-weight:600;margin-bottom:7px}
 #answers.found button b{font:700 23px/1.1 var(--sign);color:#fff}
 #answers.found button small{font-size:15px;opacity:.82;font-weight:400}
 #answers.found button:hover,#answers.found button:focus-visible{background:var(--enamel)}
+/* Streets with something brought home: a sign, and a window for each thing. */
+#start.back .lead{display:none}
+#kept h2{font:600 17px/1.5 var(--text);margin-bottom:9px}
+#kept ul{display:flex;flex-wrap:wrap;gap:14px 16px}
+#kept li:nth-child(n+6){display:none}
+#kept li button{border:0;background:none;padding:0;display:grid;justify-items:center;gap:8px;border-radius:8px}
+#kept .sign{max-width:min(270px,calc(100vw - var(--edge)*2 - 8px));overflow:hidden;text-overflow:ellipsis;font-variant-numeric:normal}
+#kept li button:hover .sign{background:var(--enamel-deep)}
+#kept i{display:flex;gap:5px}
+#kept i b{width:12px;height:14px;border:2px solid #d9cdb6;background:#0a1c26}
+#kept i .lit{border-color:#ffdf9f;background:var(--lamp);box-shadow:0 0 10px 1px rgb(255 196 107/.55)}
+#forget{margin-top:8px;font-size:15px;font-weight:400;padding:4px 0}
 #note:empty{display:none}
-#note.bad{color:#ffb7a3}
+:is(#note,#fetch-note).bad{color:#ffb7a3}
 
 .row{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center}
 .enamel{border:3px solid var(--white);outline-offset:3px;border-radius:9px;background:var(--enamel);color:var(--white);padding:9px 28px 11px;font:700 32px/1 var(--sign);box-shadow:0 0 0 2px var(--ink)}
@@ -59,10 +74,12 @@ label{display:block;font-weight:600;margin-bottom:7px}
 .turn{animation:turn .5s cubic-bezier(.3,.7,.3,1.25)}
 @keyframes turn{0%{transform:perspective(500px) rotateX(-92deg)}100%{transform:none}}
 #air{position:absolute;right:var(--edge);top:calc(var(--top) + 58px);display:grid;justify-items:center;gap:12px}
-#air ol{display:grid;gap:5px;justify-items:center}
-#air li{width:19px;height:19px;border-radius:50%;border:2px solid #d9f4ef;background:#bfeee6;transition:background .3s,transform .3s,opacity .3s}
+#air ol{display:grid;gap:5px;justify-items:center;--size:19px}
+#air ol.two{gap:4px;--size:17px}
+#air ol.three{gap:3px;--size:15px}
+#air li{width:var(--size);height:var(--size);border-radius:50%;border:2px solid #d9f4ef;background:#bfeee6;transition:background .3s,transform .3s,opacity .3s}
 #air li:nth-child(3n+2){margin-left:9px}
-#air li:nth-child(3n){margin-left:-6px;width:15px;height:15px}
+#air li:nth-child(3n){margin-left:-6px;width:calc(var(--size)*.8);height:calc(var(--size)*.8)}
 #air li.gone{background:transparent;opacity:.34;transform:scale(.72)}
 #air.low li:not(.gone){background:var(--coral);border-color:#ffd3c7}
 #air.low li.now{animation:beat .8s infinite alternate}
@@ -85,16 +102,20 @@ label{display:block;font-weight:600;margin-bottom:7px}
 #marks svg{width:16px;height:16px;overflow:visible}
 #marks path{fill:var(--white)}
 #marks .up span{background:#8a4a14}
+/* An old car wears a number plate. */
+#marks .car span{background:#f0c23c;color:#11161c;border-color:#11161c}
+#marks .car path{fill:#f0c23c}
 #hold{position:absolute;left:-40px;top:-40px;width:80px;height:80px;opacity:0;transition:opacity .2s;transform-origin:center}
 #hold circle{fill:none;stroke:#04141b99;stroke-width:9}
 #hold circle+circle{stroke:var(--lamp);stroke-width:6;stroke-linecap:round;stroke-dasharray:0 100;transform:rotate(-90deg);transform-origin:center}
 #tip{position:absolute;left:50%;top:24%;transform:translateX(-50%);width:max-content;max-width:min(88vw,560px);text-align:center;font-size:20px;font-weight:600;padding:8px 18px;border-radius:7px;background:#04141bcc;opacity:0;transition:opacity .5s}
 #tip.on{opacity:1}
-#radio{position:fixed;left:50%;bottom:var(--foot);transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 40px));background:#04141be0;border-radius:8px;padding:11px 18px 12px;font-size:18.5px;line-height:1.42;pointer-events:none;text-wrap:pretty}
+#radio{position:fixed;left:max(50%,calc(var(--edge) + 720px));bottom:var(--foot);transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 40px));background:#04141be0;border-radius:8px;padding:11px 18px 12px;font-size:18.5px;line-height:1.42;pointer-events:none;text-wrap:pretty}
 #radio b{color:var(--lamp);font-weight:700;margin-right:.55em}
 /* Up on the rafts it speaks beside the card, never under it. */
 body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:calc(max(20px,var(--edge) - 26px) + 494px);right:20px;transform:none;width:fit-content}
 /* The evening the sea came. */
+#film:focus-visible{outline:none}
 #film-line{position:absolute;left:50%;bottom:calc(var(--foot) + 26px);transform:translateX(-50%);width:max-content;max-width:min(88vw,620px);padding:8px 18px 9px;border-radius:7px;background:#04141bcc;font-size:21px;line-height:1.4;text-align:center;text-wrap:balance;opacity:0;transition:opacity .5s}
 #film-line.on{opacity:1}
 #skip{position:absolute;right:var(--edge);top:var(--top);pointer-events:auto;font-size:18px;padding:10px 0 10px 18px}
@@ -114,6 +135,30 @@ body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:calc(ma
 #menu dl{display:grid;gap:7px}
 #menu dl div{display:grid;grid-template-columns:130px 1fr;gap:4px 14px}
 #menu dt{font-weight:700}
+/* A sheet of writing paper: somebody writes on it, somebody else finds it in a bottle. */
+#invited h2,#write h2{font:700 46px/1 var(--sign);color:#fff;text-wrap:balance}
+#fetch-note:empty,#sent:empty{display:none}
+#write{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:26px 30px 28px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#write::backdrop{background:#020b10b8}
+#write[open],#letter-form{display:grid;gap:16px}
+.paper{--line:34px;background:#f3ead4;color:var(--ink);border-radius:3px;padding:20px 24px 20px;box-shadow:0 18px 40px -18px #000}
+.paper .sign{margin:0 0 12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:normal}
+.paper label{font-size:15px;margin:0}
+.paper textarea,.paper input{width:100%;border:0;border-radius:0;color:var(--ink);background:linear-gradient(transparent calc(100% - 1px),#123a9a52 0) 0 0/100% var(--line) transparent;font:500 20px/var(--line) var(--text);padding:0 2px}
+.paper textarea{display:block;resize:none;height:calc(var(--line)*4);background-attachment:local}
+.paper textarea::placeholder{color:#0c1d3f94}
+.paper :is(textarea,input):focus-visible{outline:3px solid var(--enamel);outline-offset:4px}
+.paper .from{display:grid;grid-template-columns:auto minmax(0,220px);justify-content:end;align-items:baseline;gap:12px;margin-top:14px}
+.fine{font-size:15px;line-height:1.45}
+#sent{font-weight:600;color:var(--lamp)}
+#link{width:100%;border:2px solid var(--cream);border-radius:6px;background:#04141b;color:var(--cream);padding:9px 12px;font-size:15px}
+#letter{border:0;background:none;color:var(--cream);padding:8px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#letter::backdrop{background:#020b1099}
+#letter[open]{display:grid;gap:24px}
+#letter .paper{padding:26px 30px 30px;transform-origin:50% 0;animation:unroll .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes unroll{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0 -60px -60px -60px)}}
+#letter-text,#letter-name{font:500 22px/var(--line) var(--text);background:linear-gradient(transparent calc(100% - 1px),#123a9a3d 0) 0 0/100% var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+#letter-name{text-align:end;font-weight:700}
 #credits{position:fixed;left:var(--edge);right:var(--edge);bottom:max(10px,env(safe-area-inset-bottom));font-size:14px;line-height:1.4;color:#d9cdb6}
 #credits a{color:inherit;text-underline-offset:3px}
 body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="sink"] #credits,body[data-mode="surface"] #credits,body[data-mode="winch"] #credits{display:none}
@@ -126,6 +171,10 @@ body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="
 .touch #tip{top:42%}
 #stop{position:fixed;inset:0;display:grid;place-content:center;padding:24px;text-align:center;background:var(--sea)}
 
+/* Where there is no room beside the list, it speaks from above. */
+@media (max-width:1099px){
+  body:not(.touch):not([data-mode="surface"]):not([data-mode="end"]) #radio{bottom:auto;top:calc(var(--top) + 62px);left:var(--edge);right:calc(var(--edge) + 74px);transform:none;width:fit-content}
+}
 @media (max-width:860px){
   body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:20px;bottom:auto;top:var(--top)}
 }
@@ -141,11 +190,18 @@ body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="
   .sign{font-size:25px;padding:5px 13px 7px}
   .plate input,.plate button{font-size:22px}
   .plate button{padding:0 16px}
-  #start,#ready{gap:12px;bottom:calc(var(--foot) + 62px)}
+  #start,#ready,#invited{gap:12px;bottom:calc(var(--foot) + 62px)}
+  #invited h2,#write h2{font-size:38px}
+  #write{padding:20px 18px 22px}
+  .paper{--line:31px;padding:16px 18px}
+  .paper textarea,.paper input{font-size:18px}
+  #letter .paper{padding:20px 22px 24px}
+  #letter-text,#letter-name{font-size:20px}
+  #kept li:nth-child(n+4){display:none}
+  #kept h2{font-size:16px}
   #air{top:calc(var(--top) + 54px)}
-  #air li{width:15px;height:15px}
-  #air li:nth-child(3n){width:12px;height:12px}
-  #air ol{gap:4px}
+  #air ol,#air ol.two{gap:4px;--size:15px}
+  #air ol.three{gap:3px;--size:14px}
   .sign.small{font-size:21px}
   #goals b{font-size:21px}
   #goals small{font-size:14px}
@@ -153,17 +209,33 @@ body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="
   #radio{font-size:17px}
   #credits{font-size:12.5px}
 }
+/* The smallest phones. */
+@media (max-width:360px),(max-width:640px) and (max-height:600px){
+  #start,#ready,#invited{bottom:calc(var(--foot) + 84px)}
+  #kept h2,#kept li:nth-child(n+3){display:none}
+}
 @media (max-height:480px){
   #start .lead{display:none}
+  #kept li:nth-child(n+3){display:none}
+  #kept h2,#forget{display:none}
   #air{top:var(--top);right:calc(var(--edge) + 60px);grid-auto-flow:column;align-items:center}
   #air ol{grid-auto-flow:column;gap:4px}
   #air li,#air li:nth-child(n){margin:0;width:13px;height:13px}
-  #card{left:auto;right:var(--edge);width:min(330px,42vw);gap:10px;padding:16px 20px 18px}
+  #air ol.two li:nth-child(n){width:11px;height:11px}
+  #air ol.three li:nth-child(n){width:9px;height:9px;border-width:1.5px}
+  body{--card:min(350px,49vw)}
+  #card{left:auto;right:var(--edge);width:var(--card);max-height:calc(100dvh - 20px);overflow:auto;gap:9px;padding:14px 20px 16px}
   #card h2{font-size:28px}
-  #card p{font-size:16px;line-height:1.4}
+  #card p{font-size:16px;line-height:1.35}
   .enamel{font-size:26px;padding:6px 22px 8px}
   .touch #radio{left:50%;right:auto;transform:translateX(-50%);max-width:min(440px,52vw);font-size:16px;padding:8px 14px 9px}
+  body:is([data-mode="surface"],[data-mode="end"]) #radio{left:var(--edge);right:auto;transform:none;max-width:calc(100vw - var(--card) - var(--edge)*3)}
   #goals{gap:6px}
   .touch #goals small{display:none}
+}
+@media (max-height:480px) and (max-width:640px){
+  #street{max-width:calc(100vw - 354px)}
+  #air ol:is(.two,.three){gap:2px}
+  #air ol:is(.two,.three) li:nth-child(n){width:6px;height:6px;border-width:1px}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}

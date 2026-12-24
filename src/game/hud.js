@@ -1,6 +1,7 @@
 // The signs and gauges on the glass.
 const $ = (id) => document.getElementById(id);
-const BUBBLES = 12;
+/** One bubble lasts for so many seconds. */
+const BUBBLE = 20;
 
 export class Hud {
   constructor() {
@@ -14,14 +15,23 @@ export class Hud {
     this.hold = $("hold");
     this.tipBox = $("tip");
     this.radio = $("radio");
-    const list = this.airBox.querySelector("ol");
-    this.bubbles = Array.from({ length: BUBBLES }, () => list.appendChild(document.createElement("li")));
     this.markPool = new Map();
     this.queue = [];
     this.until = 0;
     this.last = {};
+    this.tanks(240);
     this.airEnd = 400;
     addEventListener("resize", () => !this.root.hidden && this.measure());
+  }
+  /** Bigger tanks hold more bubbles. */
+  tanks(seconds) {
+    const n = Math.round(seconds / BUBBLE);
+    if (this.bubbles?.length === n) return;
+    const list = this.airBox.querySelector("ol");
+    this.bubbles = Array.from({ length: n }, () => document.createElement("li"));
+    list.replaceChildren(...this.bubbles);
+    list.className = n > 16 ? "three" : n > 13 ? "two" : "";
+    this.last.air = "";
   }
   show(on) {
     this.root.hidden = !on;
@@ -46,14 +56,15 @@ export class Hud {
     this.streetBox.classList.add("turn");
   }
   air(left, seconds) {
-    const full = Math.ceil(left * BUBBLES - 0.001);
+    const all = this.bubbles.length;
+    const full = Math.ceil(left * all - 0.001);
     const low = seconds <= 60;
     const key = `${full}|${low}`;
     if (this.last.air !== key) {
       this.last.air = key;
       this.bubbles.forEach((one, i) => {
-        one.classList.toggle("gone", BUBBLES - i > full);
-        one.classList.toggle("now", low && BUBBLES - i === full);
+        one.classList.toggle("gone", all - i > full);
+        one.classList.toggle("now", low && all - i === full);
       });
       this.airBox.classList.toggle("low", low);
       this.airBox.setAttribute("aria-valuenow", Math.round(left * 100));
@@ -82,7 +93,7 @@ export class Hud {
       }),
     );
   }
-  /** Small enamel tags that show the way: [{id, x, y, side, away, angle, text, name, up, strength}] */
+  /** Small enamel tags that show the way: [{id, x, y, side, away, angle, text, name, look, strength}] */
   /** Hangs the distance signs on the glass, clear of the list, the round buttons, the line below and each other. */
   marksAt(list, floor, time) {
     const slide = 1 - Math.exp(-9 * Math.max(0, time - (this.hung ?? 0)));
@@ -104,12 +115,12 @@ export class Hud {
       if (one.name.textContent !== mark.name) one.name.textContent = mark.name;
       one.name.hidden = !mark.name;
       one.tip.style.transform = `rotate(${mark.angle.toFixed(1)}deg)`;
-      const look = `${mark.side}${mark.up ? " up" : ""}`;
+      const look = `${mark.side} ${mark.look}`.trim();
       if (one.box.className !== look) one.box.className = look;
       const size = `${look}|${mark.name}|${mark.text.length}|${innerWidth}`;
       if (one.size !== size) Object.assign(one, { size, w: one.box.offsetWidth, h: one.box.offsetHeight });
       mark.one = one;
-      mark.left = mark.x - (mark.side === "left" ? 0 : mark.side === "right" ? one.w : one.w / 2);
+      mark.left = Math.max(6, Math.min(innerWidth - one.w - 6, mark.x - (mark.side === "left" ? 0 : mark.side === "right" ? one.w : one.w / 2)));
       mark.right = mark.left + one.w;
       mark.foot = mark.home = mark.away ? mark.y + one.h / 2 : mark.y;
     }

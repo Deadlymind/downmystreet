@@ -43,6 +43,54 @@ export function makeSnow(count = 5200) {
   return points;
 }
 
+/** On a dark night the water lights up blue wherever something stirs it. */
+export class Sparks {
+  constructor(count = 1500) {
+    const g = new THREE.BufferGeometry();
+    this.count = count;
+    this.next = 0;
+    this.place = new THREE.BufferAttribute(new Float32Array(count * 3).fill(-999), 3).setUsage(THREE.DynamicDrawUsage);
+    this.born = new THREE.BufferAttribute(new Float32Array(count * 4).fill(-99), 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute("position", this.place);
+    g.setAttribute("aBorn", this.born);
+    const material = new THREE.ShaderMaterial({
+      uniforms: uniformsWith({ uScale: { value: 600 }, uNight: { value: 0 } }),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute vec4 aBorn; uniform float uTime, uScale; varying float vGlow; varying vec3 vPos;
+        void main(){
+          float age=uTime-aBorn.x, k=age/max(aBorn.y,.01), s=aBorn.w; vPos=position+vec3(sin(s*40.+uTime*.7),cos(s*70.+uTime*.9)*.6,cos(s*55.+uTime*.6))*.2*age;
+          vec4 v=viewMatrix*vec4(vPos,1.); float z=max(-v.z,.3); vGlow=k>=0.&&k<1.?exp(-age*1.35)*(1.-k)*(.45+.55*abs(sin(uTime*(3.+s*5.)+s*50.)))*smoothstep(0.,.08,age):0.;
+          gl_Position=vGlow>.002?projectionMatrix*v:vec4(2.); gl_PointSize=clamp(aBorn.z*uScale/z,1.,26.);
+        }`,
+      fragmentShader: /* glsl */ `
+        ${waterGlsl}
+        uniform float uNight; varying float vGlow; varying vec3 vPos;
+        void main(){ float r=length(gl_PointCoord-.5); if(r>.5) discard; gl_FragColor=vec4(vec3(.09,.60,.98)*exp(-r*r*20.)*vGlow*uNight*clearness(length(vPos-uCam))*2.6,1.); }`,
+    });
+    this.mesh = new THREE.Points(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 6;
+  }
+  /** Lights up some water around a place, or only the water around something `hollow` in the middle. */
+  stir(time, x, y, z, room, amount, hollow = 0) {
+    let n = Math.floor(amount) + (Math.random() < amount % 1 ? 1 : 0);
+    for (; n > 0; n--) {
+      const i = this.next;
+      this.next = (i + 1) % this.count;
+      const a = Math.random() * 6.283;
+      const b = Math.random() * 2 - 1;
+      const r = hollow ? hollow + (room - hollow) * Math.random() : room * Math.sqrt(Math.random());
+      const flat = Math.sqrt(1 - b * b) * r;
+      this.place.setXYZ(i, x + Math.cos(a) * flat, y + b * r, z + Math.sin(a) * flat);
+      this.born.setXYZW(i, time, 1.1 + Math.random() * 2.4, 0.03 + Math.random() ** 3 * 0.12, Math.random());
+    }
+    this.place.needsUpdate = this.born.needsUpdate = true;
+  }
+}
+
 const swim = /* glsl */ `
 uniform vec4 uShoal[6]; uniform vec4 uHeading[6];
 void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){

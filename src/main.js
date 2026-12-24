@@ -1,7 +1,10 @@
 // Ties the page to the game: the form, the cards and the menu.
 import { EXAMPLES, search } from "./map/search.js";
 import { SEA } from "./render/water.js";
-import { Game } from "./game/game.js";
+import { Game, NAME } from "./game/game.js";
+import { pack, unpack } from "./game/letter.js";
+import { forget, kept } from "./game/save.js";
+import { count } from "./game/words.js";
 
 const $ = (id) => document.getElementById(id);
 const { body } = document;
@@ -12,6 +15,26 @@ const menu = $("menu");
 const answers = $("answers");
 const note = $("note");
 const field = $("address");
+
+/** A button that asks once more before it throws something away. */
+function twice(button, sure, action) {
+  const label = button.textContent;
+  let timer = 0;
+  const calm = () => {
+    clearTimeout(timer);
+    button.textContent = label;
+  };
+  button.addEventListener("click", () => {
+    if (button.textContent === label) {
+      button.textContent = sure;
+      timer = setTimeout(calm, 5000);
+      return;
+    }
+    calm();
+    action();
+  });
+  button.addEventListener("blur", calm);
+}
 
 function stop(text) {
   const box = document.createElement("div");
@@ -36,12 +59,67 @@ async function begin() {
   }
   window.__game = game;
   if (game.touch) body.classList.add("touch");
+  // Somebody left a message in this link.
+  let invited = unpack(location.hash);
   const say = (text, bad = false) => {
-    note.textContent = text;
-    note.classList.toggle("bad", bad);
+    const line = invited ? $("fetch-note") : note;
+    line.textContent = text;
+    line.classList.toggle("bad", bad);
   };
+  const front = () => {
+    const title = body.dataset.mode === "title";
+    start.hidden = !title || !!invited;
+    $("invited").hidden = !title || !invited;
+    if (!invited || !title) return;
+    const { letter, sign, town, title: name } = invited;
+    $("invited-title").textContent = `${letter.name} left you a message`;
+    $("invited-text").textContent = `It stands in a bottle at a front door in ${sign || name}${town && town !== sign ? `, ${town}` : ""}, and the sea has covered it for three hundred years. Take the little submarine down and get it.`;
+  };
+  const forgetLink = () => {
+    say("");
+    invited = null;
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    front();
+  };
+  addEventListener("hashchange", () => location.hash.startsWith("#m=") && location.reload());
+  $("own").addEventListener("click", () => {
+    forgetLink();
+    game.sign(NAME);
+    field.focus({ preventScroll: true });
+  });
+
+  // The streets somebody has already brought something home from: a sign, and a window for each thing.
+  const back = () => {
+    const list = kept();
+    start.classList.toggle("back", list.length > 0);
+    $("kept").hidden = !list.length;
+    $("kept").querySelector("ul").replaceChildren(
+      ...list.map((place) => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        const sign = document.createElement("span");
+        const windows = document.createElement("i");
+        button.type = "button";
+        button.title = place.detail || place.town;
+        button.setAttribute("aria-label", `${place.name}${place.town && place.town !== place.name ? `, ${place.town}` : ""}. ${place.home.length} of ${place.of} windows lit`);
+        sign.className = "sign small";
+        sign.textContent = place.name;
+        for (let i = 0; i < place.of; i++) windows.append(Object.assign(document.createElement("b"), { className: i < place.home.length ? "lit" : "" }));
+        button.append(sign, windows);
+        button.addEventListener("click", () => go(place));
+        item.append(button);
+        return item;
+      }),
+    );
+  };
+  twice($("forget"), "Yes, forget them", () => {
+    for (const { id } of kept()) forget(id);
+    back();
+    field.focus({ preventScroll: true });
+  });
 
   const examples = () => {
+    back();
     answers.className = "";
     const lead = document.createElement("span");
     lead.textContent = "Or have a look at";
@@ -58,25 +136,40 @@ async function begin() {
     );
   };
 
+  /** What the panel says while the buoy waits for you. */
+  const tell = () => {
+    const { name, town, delivered, targets, done, gateFloor, bottle, guest } = game;
+    const deep = Math.round(SEA - Math.max(0, gateFloor));
+    const lit = delivered ? (done ? "Every window on the rafts is lit, and the sea down there is all yours." : `${count(delivered)} of ${count(targets.length, true)} windows on the rafts ${delivered === 1 ? "is" : "are"} lit.`) : bottle ? `${bottle.name} stands at the front door, where the chain of this buoy ends.` : "The chain of this buoy ends at your front door.";
+    $("depth-line").textContent = `${name || town.town} is ${deep} metres below you. ${lit}`;
+    $("over").hidden = !delivered;
+    $("invite").hidden = guest;
+  };
+  twice($("over"), "Yes, put out the lights", () => {
+    game.startOver();
+    tell();
+    $("dive").focus({ preventScroll: true });
+  });
+
   let busy = false;
-  const go = async (place) => {
+  const go = async (where) => {
     if (busy) return;
+    // Rounded to a metre, so the town is the same one for a friend who comes by link.
+    const place = { ...where, lat: +Number(where.lat).toFixed(5), lon: +Number(where.lon).toFixed(5) };
     busy = true;
     game.sound.start();
     game.sound.tink();
     answers.replaceChildren();
     say(`Unfolding the old map of ${place.title}.`);
     try {
-      const town = await game.load(place, ({ step }) => {
+      await game.load(place, ({ step }) => {
         if (step === "build") say("Putting the houses back where they stood.");
       });
-      const name = place.sign || town.street || place.title;
-      const deep = Math.round(SEA - Math.max(0, game.gateFloor));
-      $("depth-line").textContent = `${name} is ${deep} metres below you. The chain of this buoy ends at your front door.`;
+      tell();
       say("");
-      if (game.calm) {
-        // Nothing starts to move by itself here. The film waits behind its button.
-        game.sign(name);
+      if (game.calm || game.delivered) {
+        // Somebody who comes back knows the evening the sea came, and with less motion nothing starts by itself. It waits behind its button.
+        game.sign(game.name);
         game.sound.tink();
         game.onMode("ready");
       } else game.watch();
@@ -131,12 +224,13 @@ async function begin() {
   });
 
   $("dive").addEventListener("click", () => game.dive());
-  const back = () => {
+  const leave = () => {
+    if (game.bottle) forgetLink();
     game.leave();
-    examples();
     say("");
   };
-  $("elsewhere").addEventListener("click", back);
+  $("fetch").addEventListener("click", () => go(invited));
+  $("elsewhere").addEventListener("click", leave);
 
   // The evening the sea came.
   const turn = (box, text) => {
@@ -167,7 +261,7 @@ async function begin() {
     ready.hidden = mode !== "ready";
     $("film").hidden = mode !== "film";
     game.onFilm({ sign: "", line: "" });
-    start.hidden = mode !== "title";
+    front();
     if (mode === "film") $("film").focus({ preventScroll: true });
     if (mode === "ready") $("dive").focus({ preventScroll: true });
     if (mode === "dive") $("sea").focus?.({ preventScroll: true });
@@ -195,13 +289,88 @@ async function begin() {
 
   // Pause.
   const pause = () => {
-    if (menu.open || !["dive", "sink"].includes(game.mode)) return;
+    if (menu.open || sheet.open || !["dive", "sink"].includes(game.mode)) return;
     game.paused = true;
     game.input.release();
     game.input.on = false;
     game.sound.ctx?.suspend().catch(() => {});
     menu.showModal();
   };
+  // Writing a message for a friend, and reading one.
+  const write = $("write");
+  const share = game.touch && !!navigator.share;
+  $("send").textContent = share ? "Send the link" : "Copy the link";
+  game.onInvite = () => {
+    const { name } = game;
+    $("write-sign").textContent = name;
+    $("write-how").textContent = `Your friend lands in ${name} on the evening the sea came, and dives down to the front door. There stands a bottle with your message.`;
+    $("sent").textContent = "";
+    $("link").hidden = true;
+    write.showModal();
+    $("write-text").focus({ preventScroll: true });
+    write.scrollTop = 0;
+  };
+  $("invite").addEventListener("click", () => game.onInvite());
+  $("write-off").addEventListener("click", () => write.close());
+  $("write-text").addEventListener("input", () => {
+    $("sent").textContent = "";
+    $("link").hidden = true;
+  });
+  $("letter-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { place, name, gateFloor } = game;
+    const text = $("write-text").value.trim();
+    if (!text) {
+      $("sent").textContent = "Write a few words first.";
+      $("write-text").focus();
+      return;
+    }
+    const link = new URL(pack({ lat: place.lat, lon: place.lon, sign: name, town: place.town, text, name: $("write-name").value }), location.origin + location.pathname).href;
+    const deep = Math.round(SEA - Math.max(0, gateFloor));
+    try {
+      if (share) {
+        await navigator.share({ title: "Down My Street", text: `I left you a message at my front door in ${name}. It is ${deep} metres under the sea.`, url: link });
+        $("sent").textContent = "On its way.";
+      } else {
+        await navigator.clipboard.writeText(link);
+        $("sent").textContent = "Copied. Now paste it to your friend.";
+      }
+      game.sound.tink();
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      $("link").value = link;
+      $("link").hidden = false;
+      $("link").select();
+      $("sent").textContent = "Copy this link and send it to your friend.";
+    }
+  });
+  const sheet = $("letter");
+  game.onLetter = ({ text, name }) => {
+    $("letter-sign").textContent = game.name;
+    $("letter-text").textContent = text;
+    $("letter-name").textContent = name;
+    $("letter-name").hidden = name === "Somebody";
+    game.paused = true;
+    game.input.release();
+    game.input.on = false;
+    sheet.showModal();
+    $("letter-on").focus({ preventScroll: true });
+    // A long letter on a small screen starts with its first line, not with the button below it.
+    sheet.scrollTop = 0;
+  };
+  $("letter-on").addEventListener("click", () => sheet.close());
+  // Somebody who wants to answer needs a front door of their own first.
+  game.onAnswer = () => {
+    const from = game.bottle?.letter.name;
+    leave();
+    say(`Find your own street first. Then you can invite ${from && from !== "Somebody" ? from : "your friend"} down to your door.`);
+    field.focus({ preventScroll: true });
+  };
+  $("answer").addEventListener("click", () => {
+    sheet.close();
+    game.onAnswer();
+  });
+
   const resume = () => {
     game.paused = false;
     game.input.on = game.mode === "dive";
@@ -209,10 +378,11 @@ async function begin() {
   };
   game.onMenu = pause;
   menu.addEventListener("close", resume);
+  sheet.addEventListener("close", resume);
   $("go-on").addEventListener("click", () => menu.close());
   $("leave").addEventListener("click", () => {
     menu.close();
-    back();
+    leave();
   });
   const hush = () => {
     game.sound.mute(game.sound.on);
@@ -236,6 +406,9 @@ async function begin() {
   });
 
   examples();
+  front();
+  if (invited) game.sign(invited.sign || invited.title);
+  if (location.hash.startsWith("#m=") && !invited) say("This link is damaged. Ask your friend to send it again.", true);
   game.run();
 }
 

@@ -86,9 +86,13 @@ export function makeOcean(film = false) {
           }
           #endif
           vec3 c=mix(deep,sky,fresnel);
+          #ifdef FILM
           c+=vec3(1.9,.62,.20)*pow(max(dot(r,normalize(uSun)),0.),190.)*1.5;
+          #else
+          float night=nightly(); c*=mix(1.,.72,night); c+=vec3(1.9,.62,.20)*pow(max(dot(r,normalize(uSun)),0.),190.)*1.5*(1.-night)+vec3(.62,.72,.86)*pow(max(dot(r,moonAt()),0.),150.)*.85*night;
+          #endif
           for(int i=0;i<POINTS;i++){ vec3 l=uPoint[i].xyz-vPos; float d=length(l); l/=d; float k=max(dot(r,l),0.); c+=uPointColor[i]*(pow(k,90.)*1.15+pow(k,900.)*5.)/(1.+d*.05)*step(.01,uPoint[i].w)*(.05+1.5*fresnel); }
-          float foam=smoothstep(.62,.86,noise4(vPos.xz*2.1+s*2.).g*.6+noise4(vPos.xz*.42).r*.5)*smoothstep(.35,.7,vPos.y-uSea)*smoothstep(60.,10.,far); c=mix(c,vec3(.24,.30,.36),foam*.5);
+          float foam=smoothstep(.62,.86,noise4(vPos.xz*2.1+s*2.).g*.6+noise4(vPos.xz*.42).r*.5)*smoothstep(.35,.7,vPos.y-uSea)*smoothstep(60.,10.,far); c=mix(c,vec3(.24,.30,.36)*(.25+.75*uDay),foam*.5);
           #ifdef FILM
           if(uSea<60.){
             vec2 q=vec2(dot(vPos.xz,vec2(-uFlood.y,uFlood.x)),dot(vPos.xz,uFlood.xy)); float b=uFlood.w>.5?past(vPos.xz):999., roar=smoothstep(15.,2.5,b), rest=smoothstep(95.,8.,b);

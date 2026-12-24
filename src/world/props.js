@@ -6,12 +6,14 @@ import { Shape } from "./shapes.js";
 const PAINT = [9, 0, 0]; // Marks car paint: the shader picks a colour for every car.
 
 const paint = /* glsl */ `
+uniform vec4 uLure;
 vec3 coat(float s){ float k=floor(s*8.); return k<1.?vec3(.46,.07,.05):k<2.?vec3(.62,.58,.50):k<3.?vec3(.09,.17,.32):k<4.?vec3(.42,.43,.44):k<5.?vec3(.10,.24,.19):k<6.?vec3(.62,.40,.08):k<7.?vec3(.08,.08,.09):vec3(.24,.40,.46); }
 void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
   float s=shape.w; if(vColor.r>5.) vColor=coat(s);
   float on=0.;
   if(uAge>.5){
-    // Sunk in a little, never quite level.
+    // Sunk in a little, never quite level. One of them may be awake.
+    on=step(distance(place.xz,uLure.xy),.05)*uLure.z;
     float a=(fract(s*7.)-.5)*.13, b=(fract(s*13.)-.5)*.10; p.y+=p.x*a+p.z*b-.05-fract(s*3.)*.16;
   } else {
     // The water picks it up, carries it a little way and lets it go, nose first.

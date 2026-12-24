@@ -6,7 +6,7 @@ import { makeBackdrop, makeCaustic, makeNoise, SEA, shared } from "../render/wat
 import { NightBus } from "../world/creature.js";
 import { Boats, makeSpray } from "../world/evening.js";
 import { Chain, Find } from "../world/finds.js";
-import { Jellies, makeSnow, Shoals, Whale } from "../world/life.js";
+import { Jellies, makeSnow, Shoals, Sparks, Whale } from "../world/life.js";
 import { filmHouses, houseMaterials, sandMaterial, streetMaterial } from "../world/materials.js";
 import { makeLoose } from "../world/props.js";
 import { Signs } from "../world/signs.js";
@@ -19,17 +19,22 @@ import { Hud } from "./hud.js";
 import { Input } from "./input.js";
 import { Pilot } from "./pilot.js";
 import { postcard } from "./postcard.js";
+import { forget, idOf, keep, kept } from "./save.js";
 import { Sound } from "./sound.js";
 import { Stalker } from "./stalker.js";
-import { FITTED, FOUND, TALK } from "./words.js";
+import { count, FITTED, FOUND, FOUND_IN, listed, TALK, upper } from "./words.js";
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 const turnTo = (from, to) => ((((to - from) % 6.28318) + 9.42478) % 6.28318) - 3.14159;
-const NAME = "Down My Street";
+export const NAME = "Down My Street";
 const SONAR = 78;
-const AIR = 300;
+/** Seconds of air with one, two and three tanks. */
+const AIR = [240, 300, 380];
+/** The first trip goes down by daylight, the last one at night. */
+const DAY = [1, 0.6, 0.3];
+const keyOf = (target) => `${target.kind}|${target.name}`;
 
 export class Game {
   constructor(canvas) {
@@ -46,13 +51,14 @@ export class Game {
     this.scene = new THREE.Scene();
     this.snow = makeSnow(coarse ? 2600 : 5200);
     this.shoals = new Shoals(coarse ? 360 : 620);
+    this.sparks = new Sparks(coarse ? 700 : 1500);
     this.sub = new Submarine();
     this.whale = new Whale();
     this.jellies = new Jellies();
     this.bus = new NightBus();
     this.chain = new Chain();
     this.surface = new Surface();
-    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group);
+    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.sparks.mesh, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group);
     this.input = new Input(canvas);
     this.pilot = new Pilot(this.sub, this.camera);
     this.hud = new Hud();
@@ -65,6 +71,8 @@ export class Game {
     this.targets = [];
     this.said = new Set();
     this.steps = [];
+    this.spent = new Map();
+    this.dayTo = 1;
     this.scale = 0;
     this.pace = [];
     this.retune();
@@ -113,8 +121,8 @@ export class Game {
 
   /** Everything that throws a shadow in the light of the lamp. */
   casters() {
-    const { view, signs, chain, whale, bus, targets } = this;
-    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...targets.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
+    const { view, signs, chain, whale, bus, things } = this;
+    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...things.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
   }
 
   /** Puts the buoy, the village and the evening around a place. */
@@ -152,18 +160,18 @@ export class Game {
 
   clear() {
     if (this.view) {
-      const { view, signs, targets } = this;
-      for (const mesh of [view.group, signs.group, ...targets.map((one) => one.find.mesh)]) this.scene.remove(mesh);
+      const { view, signs, things } = this;
+      for (const mesh of [view.group, signs.group, ...things.map((one) => one.find.mesh)]) this.scene.remove(mesh);
       // The old town is thrown away only when the next one is ready: its shaders can be used again.
       const before = this.drop;
       this.drop = () => {
         before?.();
         view.dispose();
         signs.dispose();
-        for (const target of targets) target.find.dispose();
+        for (const one of things) one.find.dispose();
       };
     }
-    this.view = this.signs = this.solid = this.stalker = this.town = null;
+    this.view = this.signs = this.solid = this.stalker = this.town = this.bottle = null;
     this.targets = [];
     this.bus.mesh.visible = false;
   }
@@ -185,25 +193,27 @@ export class Game {
     this.jellies.spread(gate.x, gate.z);
     const make = (thing, x, z, nx, nz, more) => {
       const find = new Find(thing);
-      find.put(x, Math.max(ground(x, z), gate.roof && more.kind === "photo" ? this.gateFloor : -9) + 0.02, z, Math.atan2(nx, nz));
+      find.put(x, Math.max(ground(x, z), gate.roof && more.door ? this.solid.topAt(x, z) : -9) + 0.02, z, Math.atan2(nx, nz));
       this.scene.add(find.mesh);
-      return { find, state: "waiting", hold: 0, ...more };
+      return { find, first: find.home.clone(), turn: find.turn, thing, ...more };
     };
+    // Whoever comes by a friend's link is a guest, unless they have been at home in this street before.
+    const { letter } = place;
+    const before = kept().find((one) => one.id === idOf(place));
+    this.guest = before ? before.guest : !!letter;
+    const door = { x: gate.wx + gate.nx * 1.5, z: gate.wz + gate.nz * 1.5 };
+    if (letter) {
+      // The bottle stands beside the jar, where there is room for it.
+      const at = [[1.9, 0], [-1.9, 0], [1.4, 1.6], [-1.4, 1.6], [0, 2.2]].map(([side, out]) => ({ x: door.x - gate.nz * side + gate.nx * out, z: door.z + gate.nx * side + gate.nz * out })).find(({ x, z }) => (gate.roof ? Math.abs(this.solid.topAt(x, z) - this.gateFloor) < 0.5 : !this.solid.blocked(x, z, ground(x, z) + 1, 0.7))) ?? { x: door.x - gate.nz * 1.2, z: door.z + gate.nx * 1.2 };
+      this.bottle = make("bottle", at.x, at.z, gate.nx, gate.nz, { kind: "bottle", name: letter.name === "Somebody" ? "The bottle" : `${letter.name}’s bottle`, what: "a message for you", door: true, letter });
+    }
     this.targets = [
-      make("photo", gate.wx + gate.nx * 1.5, gate.wz + gate.nz * 1.5, gate.nx, gate.nz, { kind: "photo", name: "Your house", what: "at the end of the chain", room: "", known: true }),
-      ...town.finds.map((one) => make(one.thing, one.x, one.z, one.nx, one.nz, { kind: one.kind, name: one.name, what: one.what, room: one.room, known: false })),
+      make("photo", door.x, door.z, gate.nx, gate.nz, { kind: "photo", name: this.guest ? "The front door" : "Your house", what: "at the end of the chain", room: "", round: 0, door: true }),
+      ...town.finds.map((one) => make(one.thing, one.x, one.z, one.nx, one.nz, { kind: one.kind, name: one.name, what: one.what, room: one.room, round: one.round })),
     ];
-    this.stalker = new Stalker(this.bus, town, this.solid, ground);
-    this.airMax = this.airLeft = AIR;
-    this.pilot.speed = 1;
-    this.pilot.power = 6.4;
-    this.pilot.lampOn = true;
-    this.delivered = 0;
-    this.showAt = 0;
-    this.said.clear();
-    this.steps = [];
-    this.surface.want.fill(0);
-    this.surface.lit.fill(0);
+    this.cars = world.loose.cars;
+    this.spent.clear();
+    this.begin(before);
     // The whales circle around the chain first and over the church later, but never through a tower.
     const circle = (x, z, low) => {
       let top = 0;
@@ -240,6 +250,95 @@ export class Game {
     this.step(0);
   }
 
+  /** Sets the town to its very start, or to where this browser left off. */
+  begin(before) {
+    const { surface, targets, said } = this;
+    this.stalker = new Stalker(this.bus, this.town, this.solid, (x, z) => this.view.groundAt(x, z));
+    this.delivered = this.dives = this.showAt = 0;
+    this.met = this.taught = false;
+    this.calmCar();
+    said.clear();
+    this.steps = [];
+    surface.want.fill(0);
+    surface.lit.fill(0);
+    for (const one of this.things) {
+      Object.assign(one, { state: "waiting", hold: 0, had: false, known: one === this.bottle });
+      one.find.put(one.first.x, one.first.y, one.first.z, one.turn);
+      one.find.mesh.visible = true;
+    }
+    if (before) {
+      const home = (one) => {
+        one.state = "home";
+        one.find.state = "gone";
+        one.find.mesh.visible = false;
+        surface.light(targets.indexOf(one));
+        this.delivered++;
+      };
+      let missing = 0;
+      for (const key of before.home) {
+        const one = targets.find((target) => target.state === "waiting" && keyOf(target) === key);
+        if (one) home(one);
+        else missing++;
+      }
+      // The map may have changed since then: something else counts for what is no longer there.
+      for (const one of targets) if (missing > 0 && one.state === "waiting") {
+        home(one);
+        missing--;
+      }
+      for (const key of ["met", "taught", "dives"]) this[key] = before[key];
+      for (const key of ["dark", "roof", "jar", "ping", "move", "moved", "photo"]) said.add(key);
+      if (this.met) said.add("dark2");
+      if (this.taught) said.add("car");
+      if (this.done) surface.light(ROOMS);
+    }
+    this.reveal();
+    this.fit();
+    this.airLeft = this.airMax;
+    this.pilot.lampOn = true;
+    this.dayTo = shared.uDay.value = this.day;
+  }
+  /** Forgets everything that came home from this town. */
+  startOver() {
+    forget(idOf(this.place));
+    for (const [at, before] of this.spent) this.cars.set(before, at);
+    this.spent.clear();
+    this.view.last.x = 1e9;
+    this.begin();
+  }
+  save(bring = []) {
+    const { place, town, guest, met, taught, dives } = this;
+    const home = this.targets.filter((one) => one.state === "home" || bring.includes(one)).map(keyOf);
+    if (home.length) keep({ id: idOf(place), lat: place.lat, lon: place.lon, title: place.title, sign: place.sign ?? "", detail: place.detail ?? "", town: place.town || town.town, name: this.name, home, of: this.targets.length, guest, met, taught, dives });
+  }
+
+  /** The bottle with a letter, if there is one, and everything people on the rafts ask for. */
+  get things() {
+    return this.bottle ? [this.bottle, ...this.targets] : this.targets;
+  }
+  get done() {
+    return this.targets.length > 0 && this.targets.every((one) => one.state === "home");
+  }
+  /** Which trip this is: 0 next door, 1 further out, 2 at the edge of the town. */
+  get round() {
+    return Math.min(2, ...this.targets.filter((one) => one.state !== "home").map((one) => one.round));
+  }
+  /** How much light there is on this trip. When everything is home the sea belongs to you, by day. */
+  get day() {
+    return this.done ? 1 : DAY[this.round];
+  }
+  /** What people on the rafts are asking for on this trip. */
+  get wanted() {
+    const { round } = this;
+    return this.targets.filter((one) => one.state !== "home" && one.round === round);
+  }
+  /** Marks what comes next: first the letter, then the photo, then what people ask for. */
+  reveal() {
+    if (this.bottle?.state === "waiting") return;
+    const [photo] = this.targets;
+    if (photo.state === "waiting") photo.known = true;
+    else for (const one of this.wanted) one.known = true;
+  }
+
   /** The longest free lane between towers at this height, for whales that have no room to circle. */
   avenue(x, z, y) {
     const near = this.town.nodes.filter((one) => Math.hypot(one.x - x, one.z - z) < 45).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, 6);
@@ -263,6 +362,7 @@ export class Game {
   /** Shows how the sea came to this street. */
   watch() {
     if (!this.town || this.mode !== "title") return;
+    shared.uDay.value = this.dayTo = 1;
     this.film = new Film(this);
     this.mode = "film";
     this.modeTime = 0;
@@ -278,6 +378,7 @@ export class Game {
     this.mode = "title";
     this.modeTime = 0;
     if (early) this.fade = 0;
+    shared.uDay.value = this.dayTo = this.day;
     this.pipe.wet = 0;
     this.retune();
     this.onMode?.("ready");
@@ -356,20 +457,34 @@ export class Game {
     this.pilot.lampPower = 0;
     this.pilot.lampOn = true;
     this.airLeft = this.airMax;
+    if (!this.done) this.dives++;
     this.input.release();
     this.moved = 0;
     this.diveTime = 0;
     this.deepest = 0;
+    this.hud.tanks(this.airMax);
     this.hud.air(1, this.airMax);
     this.hud.quiet();
+    const { round, stalker, done } = this;
     this.once("sink", () => {
-      this.after(2.6, () => this.say(TALK.sink));
+      const back = this.delivered > 0;
+      this.after(2.6, () => this.say(this.bottle?.state === "waiting" ? TALK.sinkGuest : back ? TALK.back : TALK.sink));
       if (!this.whaleHome && !this.whale.line) return;
       this.whale.meet(this.time + 9.6, Math.sin(this.sinkTo + 0.12), Math.cos(this.sinkTo + 0.12), position);
       this.after(8.6, () => this.sound.whale());
-      this.after(6.5, () => this.say(TALK.whale));
+      if (!back) this.after(6.5, () => this.say(TALK.whale));
     });
-    if (this.stalker.state !== "sleep") this.stalker.wake(this.pilot.p);
+    this.dayTo = this.day;
+    stalker.keen = done ? 0.2 : [0, 0.6, 1][round];
+    stalker.guard = null;
+    if (this.met) {
+      if (round > 0 && !done) {
+        stalker.guard = this.wanted[0].find.home;
+        this.once(`round${round}`, () => this.after(6, () => this.say(round > 1 ? TALK.round3 : TALK.round2)));
+        this.after(14, () => this.teach());
+      }
+      stalker.wake(this.pilot.p);
+    }
     // It was about to come by when the air ran out: let the boat get down there first.
     if (this.showAt) {
       this.showAt = this.time + 22;
@@ -385,9 +500,65 @@ export class Game {
     this.sound.ping();
     this.pinged = this.time;
     let i = 0;
-    for (const target of this.targets) if (target.state === "waiting" && target.known) this.sound.answer(p.distanceTo(target.find.home) / SONAR + 0.12, i++);
-    this.stalker.hear(p, 0.3);
+    for (const target of this.things) if (target.state === "waiting" && target.known) this.sound.answer(p.distanceTo(target.find.home) / SONAR + 0.12, i++);
     this.said.add("ping");
+    const car = this.carNear(this.reach);
+    if (car && !this.lure) this.wakeCar(car);
+    else this.stalker.hear(p, 0.3);
+  }
+
+  /** Mara explains what old cars are good for, once. */
+  teach() {
+    if (this.taught) return;
+    this.once("car", () => this.say(TALK.car));
+    this.taught = true;
+    this.taughtAt = this.time;
+  }
+  /** The nearest old car that still has a spark in it. */
+  carNear(most) {
+    const { p } = this.pilot;
+    const { cars } = this;
+    let best = null;
+    for (let at = 0; at < cars.length; at += 8) {
+      if (Math.abs(cars[at] - p.x) > most || Math.abs(cars[at + 2] - p.z) > most) continue;
+      const far = Math.hypot(cars[at] - p.x, cars[at + 1] + 1 - p.y, cars[at + 2] - p.z);
+      if (far < most && (!best || far < best.far) && !this.spent.has(at)) best = { at, x: cars[at], y: cars[at + 1], z: cars[at + 2], yaw: cars[at + 3], far };
+    }
+    return best;
+  }
+  /** Lights, horn, and with some luck the Night Bus. */
+  wakeCar(car) {
+    this.spent.set(car.at, this.cars.slice(car.at, car.at + 8));
+    this.lure = { ...car, t: 0, beat: -1, on: false };
+    this.car = null;
+    const comes = this.stalker.lure(car.x, car.y, car.z);
+    if (comes) this.once(`woke${this.diveCount}`, () => this.say(TALK.woke, { urgent: true }));
+    else this.once("spark", () => this.say(this.met ? TALK.spark : TALK.spark0));
+    if (this.met) this.taught = true;
+  }
+  calmCar() {
+    this.lure = this.car = null;
+    shared.uLure.value.set(0, 9999, 0, 0);
+  }
+  /** What the car that is awake does, and which one could be next. */
+  tendCars(dt) {
+    const { lure, stalker, bus } = this;
+    const { p } = this.pilot;
+    if (this.time > (this.nextCar ?? 0)) {
+      this.nextCar = this.time + 0.2;
+      const needed = this.taught && !lure && stalker.far < 130 && stalker.calm <= 0 && ["roam", "hunt", "search"].includes(stalker.state) && bus.mesh.visible;
+      this.car = needed ? this.carNear(Math.max(44, this.reach)) : null;
+    }
+    if (!lure) return;
+    lure.t += dt;
+    const beat = lure.t * 1.05;
+    lure.on = beat % 1 < 0.56;
+    if (Math.floor(beat) > lure.beat) {
+      lure.beat = Math.floor(beat);
+      this.sound.horn(clamp(1.15 - Math.hypot(lure.x - p.x, lure.y - p.y, lure.z - p.z) / 95, 0.1, 1));
+    }
+    shared.uLure.value.set(lure.x, lure.z, lure.on ? 1 : 0, 0);
+    if (lure.t > 31) this.calmCar();
   }
   toggleLamp() {
     if (this.mode !== "dive" || this.dead > 0) return;
@@ -410,19 +581,22 @@ export class Game {
     this.input.on = false;
     this.hud.show(false);
     this.hud.quiet();
+    this.calmCar();
     this.fade = kind === "up" ? 0.12 : 0;
     this.pipe.wet = kind === "up" ? 1 : 0;
     this.under = false;
     if (kind === "up") this.sound.splash();
     shared.uPing.value.w = 99;
-    const all = this.targets.length;
+    const { round } = this;
+    const before = this.delivered;
     const bring = this.targets.filter((one) => one.state === "basket");
+    // It counts from now on, even if somebody closes the page while it is still being carried in.
+    this.save(bring);
     let at = 1.5;
     if (kind === "winch") {
       this.say(TALK.out);
       at = 3.2;
     }
-    const fitted = [];
     for (const target of bring) {
       this.after(at, () => {
         target.state = "home";
@@ -431,25 +605,58 @@ export class Game {
         this.surface.light(this.targets.indexOf(target));
         this.sound.deliver(this.delivered);
         this.delivered++;
-        this.say(target.kind === "photo" ? "We've put them in the window, where everybody can see them." : `${target.room[0].toUpperCase()}${target.room.slice(1)} has its light back.`);
+        this.say(target.kind === "photo" ? "We've put them in the window, where everybody can see them." : `${upper(target.room)} has its light back.`);
       });
-      at += 3.1;
-      const next = FITTED[this.delivered + fitted.length];
-      if (next && this.delivered + bring.length < all) fitted.push(next);
+      at += 2.9;
     }
     this.after(at + 0.4, () => {
-      if (this.delivered >= all) return this.feast();
+      if (this.done) return this.feast();
       this.fit();
-      const [title, text] = fitted.length ? [fitted.map(([name]) => name).join(" and ").replace(/^./, (one) => one.toUpperCase()), fitted.map(([, line]) => line).join(" ")] : kind === "winch" ? ["Full tanks", "Everything you dropped is back in its place. Come up a little earlier this time."] : ["Full tanks", "Your basket is still empty. Send out a sonar down there, and the names will light up."];
-      this.onCard?.({ title, text, actions: [["Dive again", () => this.dive(), "enamel"]] });
+      this.reveal();
+      this.dayTo = this.day;
+      const fitted = FITTED.slice(before, this.delivered);
+      const lines = fitted.map(([, line]) => line);
+      if (kind === "winch") lines.push("Everything you dropped is back in its place. Come up a little earlier this time.");
+      else if (!bring.length) lines.push("Your basket is still empty. Send out a sonar down there, and the names will light up.");
+      this.onCard?.({
+        title: fitted.length ? upper(listed(fitted.map(([name]) => name))) : "Full tanks",
+        text: `${lines.join(" ")} ${this.asked(this.round > round)}`,
+        actions: [
+          ["Dive again", () => this.dive(), "enamel"],
+          this.friend("plain"),
+          ["Somewhere else", () => this.leave(), "plain"],
+        ],
+      });
     });
     this.onMode?.("surface");
   }
 
+  /** The button that brings somebody else into the game. */
+  friend(look) {
+    return this.guest ? ["Answer from your own street", () => this.onAnswer?.(), look] : ["Invite a friend", () => this.onInvite?.(), look, true];
+  }
+
+  /** What people ask for, in a sentence. */
+  asked(further) {
+    const { gate } = this.town;
+    const door = this.guest ? "the" : "your";
+    const list = this.wanted.filter((one) => one.state === "waiting");
+    const things = listed(list.map((one) => (one.kind === "photo" ? `something in a jar at ${door} front door` : one.what)));
+    if (!further) return `Still down there: ${things}.`;
+    const far = Math.max(...list.map((one) => Math.hypot(one.first.x - gate.x, one.first.z - gate.z)));
+    return `Next they need ${things}. That is further out, up to ${Math.round(far / 10) * 10} metres from ${door} door.`;
+  }
+
+  /** Builds in what has been earned so far. */
   fit() {
-    this.airMax = AIR + (this.delivered > 0 ? 80 : 0);
-    this.pilot.speed = this.delivered > 1 ? 1.22 : 1;
-    this.pilot.power = this.delivered > 2 ? 8.8 : 6.4;
+    const n = this.delivered;
+    this.airMax = AIR[n > 3 ? 2 : n > 0 ? 1 : 0];
+    this.pilot.speed = n > 1 ? 1.22 : 1;
+    this.pilot.power = n > 2 ? 8.8 : 6.4;
+    // What a bite costs, in seconds of air, and how far the sonar wakes a car.
+    this.loss = n > 4 ? 28 : 55;
+    this.reach = n > 5 ? 34 : 17;
+    this.sub.fit(n);
   }
 
   feast() {
@@ -463,9 +670,10 @@ export class Game {
     this.after(4.4, () =>
       this.onCard?.({
         title: "Every window is lit",
-        text: `Four things came home from ${this.name}, and there is music on the rafts tonight.`,
+        text: `${count(this.targets.length)} things came home from ${this.name} in ${this.dives === 1 ? "a single dive" : `${count(this.dives, true)} dives`}, and there is music on the rafts tonight.`,
         actions: [
-          ["Save a postcard", () => this.picture(), "enamel", true],
+          this.friend("enamel"),
+          ["Save a postcard", () => this.picture(), "plain", true],
           ["Keep diving", () => this.dive(), "plain"],
           ["Somewhere else", () => this.leave(), "plain"],
         ],
@@ -491,6 +699,9 @@ export class Game {
     shared.uPing.value.w = 99;
     this.surface.want.fill(0);
     this.surface.lit.fill(0);
+    this.calmCar();
+    this.sub.fit(0);
+    shared.uDay.value = this.dayTo = 1;
     this.anchor(0, 0, 0);
     this.sign(NAME);
     this.onMode?.("title");
@@ -526,9 +737,9 @@ export class Game {
     const gate = town.gate;
     const chainFar = Math.hypot(p.x - gate.x, p.z - gate.z);
     let holding = null;
-    for (const target of this.targets) {
+    for (const target of this.things) {
       const { find } = target;
-      if (target.state !== "waiting" || !target.known) continue;
+      if (target.state !== "waiting" || !target.known || find.state !== "waiting") continue;
       const far = find.home.distanceTo(p);
       const calmEnough = pilot.v.length() < 4.4;
       if (far < 5.6 && calmEnough) {
@@ -540,15 +751,18 @@ export class Game {
     }
     this.holding = holding;
     let slot = 0;
-    for (const target of this.targets) if (target.state !== "home") target.find.update(dt, this.time, this.sub, target.state === "basket" ? slot++ : 0);
+    for (const target of this.things) if (target.state !== "home") target.find.update(dt, this.time, this.sub, target.state === "basket" ? slot++ : 2);
 
     // What Mara sees on her dials.
     if (this.diveTime > 1.5 && this.moved < 5) this.once("move", () => hud.tip(this.touch ? "Hold a finger on the water: you swim where you point." : "Hold the mouse button: you swim where you point.", 60));
     if (this.moved > 9 && this.said.has("move")) this.once("moved", () => hud.tip(""));
     if (depth > 24) this.once("dark", () => this.say(TALK.dark));
-    if (depth > 44 && chainFar < 40 && p.y < town.home.top + 24) this.once("roof", () => this.say(TALK.roof));
-    const jar = this.targets[0];
-    if (jar.state === "waiting" && jar.find.home.distanceTo(p) < 17) this.once("jar", () => this.say(TALK.jar));
+    if (depth > 44 && chainFar < 40 && p.y < town.home.top + 24) this.once("roof", () => this.say(this.guest ? TALK.roofGuest : TALK.roof));
+    const { bottle } = this;
+    const [jar] = this.targets;
+    if (bottle?.state === "waiting") {
+      if (bottle.find.home.distanceTo(p) < 17) this.once("bottle", () => this.say(TALK.bottle));
+    } else if (!bottle && jar.state === "waiting" && jar.find.home.distanceTo(p) < 17) this.once("jar", () => this.say(TALK.jar));
 
     // The Night Bus.
     if (this.showAt && this.time > this.showAt && p.y < town.home.top + 26) {
@@ -556,10 +770,20 @@ export class Game {
       const eye = this.camera.position;
       if (stalker.show(eye, { x: Math.sin(pilot.eyeYaw), z: Math.cos(pilot.eyeYaw) }, this.time > this.showLast)) {
         this.showAt = 0;
+        this.met = true;
         this.after(2.6, () => this.say(TALK.windows, { urgent: true }));
         this.after(12.5, () => this.once("dark2", () => this.say(TALK.dark2)));
+        if (this.round > 0) this.after(24, () => this.teach());
       } else this.showAt = this.time + 0.6;
     }
+    if (stalker.keen > 0.3 && this.time > (this.nextGuard ?? 0)) {
+      this.nextGuard = this.time + 1;
+      let near = null;
+      for (const one of this.wanted) if (one.state === "waiting" && (!near || one.find.home.distanceTo(p) < near.distanceTo(p))) near = one.find.home;
+      stalker.guard = near;
+      if (near && this.taught && this.time > (this.taughtAt ?? 0) + 18 && stalker.state === "roam" && stalker.far < 105 && this.bus.head.distanceTo(near) < 50 && near.distanceTo(p) < 120 && near.distanceTo(p) > 24) this.once("guard", () => this.say(TALK.guard));
+    }
+    this.tendCars(dt);
     const lampLit = pilot.lampOn && !(this.dead > 0);
     const what = stalker.update(dt, this.time, { p, lamp: lampLit, thrust: pilot.thrust, safe: chainFar < 10 });
     if (what === "hunt") {
@@ -567,15 +791,37 @@ export class Game {
       this.once("hunt", () => this.say(TALK.hunt, { urgent: true }));
       this.hunted = true;
     }
+    if (what === "crunch" && this.lure) {
+      const { lure } = this;
+      const close = clamp(1.2 - Math.hypot(lure.x - p.x, lure.y - p.y, lure.z - p.z) / 80, 0.12, 1);
+      sound.crunch(close);
+      pilot.shake = Math.max(pilot.shake, close * 0.6);
+      // Half as high, and shoved to the side.
+      this.cars[lure.at + 1] += 0.22;
+      this.cars[lure.at + 3] += 0.6;
+      this.cars[lure.at + 5] *= 0.5;
+      this.view.last.x = 1e9;
+      this.calmCar();
+      this.after(1, () => this.once(`eaten${this.diveCount}`, () => this.say(TALK.eaten, { urgent: true })));
+    }
     if (what === "bite") {
       sound.bite();
       pilot.shake = 1.25;
       this.pipe.hurt = 1;
       this.dead = 2.4;
-      this.airLeft = Math.max(6, this.airLeft - 55);
+      this.airLeft = Math.max(6, this.airLeft - this.loss);
+      const lost = this.targets.findLast((one) => one.state === "basket");
+      if (lost) {
+        const { x, z } = lost.find.mesh.position;
+        lost.state = "waiting";
+        lost.hold = 0;
+        lost.find.drop(this.solid.topAt(x, z) + 0.02);
+        sound.slip();
+        this.after(1.6, () => this.say(TALK.shaken, { urgent: true }));
+      }
       const away = this.spare.copy(p).sub(this.bus.head).setY(0.4).normalize();
       pilot.v.addScaledVector(away, 9);
-      this.after(2.2, () => this.once("bite", () => this.say(TALK.bite, { urgent: true })));
+      this.after(lost ? 6 : 2.2, () => this.once("bite", () => this.say(TALK.bite, { urgent: !lost })));
       this.hunted = false;
     }
     if (this.hunted && (stalker.state === "search" || stalker.state === "leave")) {
@@ -583,19 +829,20 @@ export class Game {
       this.once("lost", () => this.say(TALK.lost));
     }
 
+    this.stirWater(dt);
+
     // Signs and gauges.
     hud.street(this.streetAt(p.x, p.z));
     hud.air(this.airLeft / this.airMax, this.airLeft);
     hud.depth(depth);
-    hud.goals(this.targets.filter((one) => one.known).map(({ name, what: thing, state }) => ({ name, what: thing, state })));
+    hud.goals((bottle?.state === "waiting" ? [bottle] : this.wanted.filter((one) => one.known)).map(({ name, what: thing, state }) => ({ name, what: thing, state })));
     this.marks(chainFar);
 
     if (this.airLeft <= 0) {
       for (const target of this.targets) if (target.state === "basket") {
         target.state = "waiting";
         target.hold = 0;
-        target.find.away = 0;
-        target.find.put(target.find.home.x, target.find.home.y, target.find.home.z, target.find.turn);
+        target.find.put(target.first.x, target.first.y, target.first.z, target.turn);
       }
       this.mode = "winch";
       this.modeTime = 0;
@@ -611,25 +858,64 @@ export class Game {
     if (depth < 1.1 && this.diveTime > 7 && (brings || this.deepest > 9)) this.arrive("up");
   }
 
+  /** The bottle comes to the boat, and its letter opens by itself. */
+  unroll() {
+    const { bottle } = this;
+    bottle.state = "read";
+    bottle.hold = 0;
+    bottle.find.state = "taken";
+    this.sound.pick();
+    this.after(1.4, () => {
+      bottle.find.state = "gone";
+      bottle.find.mesh.visible = false;
+      this.say(TALK.read);
+      this.after(3, () => {
+        this.reveal();
+        this.sound.tink();
+      });
+      this.onLetter?.(bottle.letter);
+    });
+  }
+
   take(target) {
+    if (target === this.bottle) return this.unroll();
     target.state = "basket";
     target.find.state = "taken";
     target.hold = 0;
     this.sound.pick();
-    if (target.kind === "photo") {
+    if (target.had) this.say(TALK.again, { urgent: true });
+    else if (target.kind === "photo") {
       this.say(TALK.photo, { urgent: true });
       this.say(TALK.more);
       if (!this.said.has("ping")) this.say(TALK.ping);
       this.after(6.5, () => {
-        for (const one of this.targets) one.known = true;
+        this.reveal();
         this.sound.tink();
       });
-      this.showAt = this.time + 20;
-      this.showLast = this.time + 48;
-    } else {
-      this.say(FOUND[target.kind] ?? TALK.basket, { urgent: true });
-      if (this.stalker.state === "sleep") this.stalker.wake(this.pilot.p);
-      if (this.targets.every((one) => one.state !== "waiting")) this.after(4, () => this.say(TALK.full));
+      if (!this.met) {
+        this.showAt = this.time + 17;
+        this.showLast = this.time + 42;
+      }
+    } else this.say(FOUND[target.kind] ?? FOUND_IN[target.thing] ?? TALK.basket, { urgent: true });
+    target.had = true;
+    if (this.wanted.every((one) => one.state !== "waiting")) this.after(4, () => this.say(this.targets.some((one) => one.state === "waiting") ? TALK.enough : TALK.full));
+  }
+
+  /** At night the water glows where the boat and the Night Bus stir it. */
+  stirWater(dt) {
+    const night = clamp((0.72 - shared.uDay.value) / 0.38, 0, 1);
+    this.sparks.mesh.material.uniforms.uNight.value = night;
+    if (night < 0.03 || dt <= 0) return;
+    const { pilot, sparks, bus, time } = this;
+    const { p, v, yaw } = pilot;
+    const fast = Math.min(1, v.length() / 8);
+    const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+    sparks.stir(time, p.x - s * 2.3, p.y, p.z - c * 2.3, 0.75, (pilot.thrust * 0.8 + fast * 0.4) * 210 * dt);
+    sparks.stir(time, p.x - s * 0.4, p.y, p.z - c * 0.4, 1.35, fast * 60 * dt);
+    if (!bus.mesh.visible || this.stalker.far > 90) return;
+    for (let i = 0; i < 5; i++) {
+      const bone = bus.spine[Math.floor(Math.random() * bus.spine.length)];
+      sparks.stir(time, bone.x, bone.y, bone.z, 3.9, 62 * dt, 2.3);
     }
   }
 
@@ -646,7 +932,7 @@ export class Game {
     const boat = { x: ((seen.x + 1) / 2) * w, y: ((1 - seen.y) / 2) * h, r: Math.min(w * 0.3, h * 0.19) };
     const goals = this.hud.goalBox.offsetHeight + 60;
     const room = { left: edge, right: w - edge - 84, top: 92, low: w < 700 ? h - goals + 12 : this.touch ? h - 200 : h - 168 };
-    const put = (id, x, y, z, name, up, far) => {
+    const put = (id, x, y, z, name, look, far, text = `${Math.round(far)} m`) => {
       const v = this.spare.set(x, y, z).project(camera);
       const behind = v.z > 1;
       let dx = ((behind ? -v.x : v.x) * w) / 2;
@@ -663,12 +949,17 @@ export class Game {
       if (away && py > boat.y - 60 && Math.abs(px - boat.x) < boat.r) px = boat.x + (px < boat.x ? -1 : 1) * boat.r;
       const right = away && px > room.right - 2;
       if (right && py > this.hud.airEnd + 26) px = w - edge;
-      list.push({ id, x: px, y: py, away, side: !away ? "" : px < room.left + 2 ? "left" : right ? "right" : "", angle, text: `${Math.round(far)} m`, name, up, strength: up ? 1 : clamp((far - 5) / 6, 0, 1) * (0.78 + 0.22 * loud) });
+      list.push({ id, x: px, y: py, away, side: !away ? "" : px < room.left + 2 ? "left" : right ? "right" : "", angle, text, name, look, strength: look ? 1 : clamp((far - 5) / 6, 0, 1) * (0.78 + 0.22 * loud) });
     };
-    const open = this.targets.filter((one) => one.state === "waiting" && one.known).map((one) => ({ one, far: one.find.home.distanceTo(pilot.p) }));
+    const open = this.things.filter((one) => one.state === "waiting" && one.known).map((one) => ({ one, far: one.find.home.distanceTo(pilot.p) }));
     open.sort((a, b) => a.far - b.far);
-    open.forEach(({ one, far }, i) => put(this.targets.indexOf(one), one.find.home.x, one.find.home.y + 2.1, one.find.home.z, i === 0 || loud > 0.05 ? one.name : "", false, far));
-    if (this.airLeft < 75 || this.targets.every((one) => one.state !== "waiting")) put(9, this.town.gate.x, Math.min(SEA - 1, pilot.p.y + 9), this.town.gate.z, "Up the chain", true, Math.hypot(chainFar, SEA - pilot.p.y));
+    open.forEach(({ one, far }, i) => put(this.things.indexOf(one), one.find.home.x, one.find.home.y + 2.1, one.find.home.z, i === 0 || loud > 0.05 ? one.name : "", "", far));
+    if (this.airLeft < 75 || (!this.done && this.wanted.every((one) => one.state !== "waiting"))) put(9, this.town.gate.x, Math.min(SEA - 1, pilot.p.y + 9), this.town.gate.z, "Up the chain", "up", Math.hypot(chainFar, SEA - pilot.p.y));
+    const { car } = this;
+    if (car) {
+      const far = Math.hypot(car.x - pilot.p.x, car.y + 1 - pilot.p.y, car.z - pilot.p.z);
+      put("car", car.x, car.y + 2, car.z, "Old car", "car", far, far > this.reach ? undefined : this.touch ? "Press the sonar" : "Press Space");
+    }
     // Mara's words and the list stand below this line.
     this.hud.marksAt(list, this.touch ? h - 24 : room.low + 40, this.time);
     const { holding } = this;
@@ -705,11 +996,16 @@ export class Game {
     set(0, g.x, g.y + 1.7, g.z, 11, 0.52 * cabin, 0.37 * cabin, 0.21 * cabin);
     sub.body.material.uniforms.uGlow.value = 0.1 + 0.9 * this.pilot.lampPower;
     let near = null;
-    for (const target of this.targets) if (target.state === "waiting" && target.known) {
+    for (const target of this.things) if (target.state === "waiting" && target.known) {
       const far = target.find.home.distanceTo(g);
       if (far < 46 && (!near || far < near.far)) near = { target, far };
     }
-    if (near) {
+    const { lure } = this;
+    if (lure) {
+      // The car that is awake lights up the street in front of it.
+      const k = lure.on ? 1 : 0;
+      set(1, lure.x + Math.sin(lure.yaw) * 2.9, lure.y + 1, lure.z + Math.cos(lure.yaw) * 2.9, 20, 2.7 * k, 2.1 * k, 1.2 * k);
+    } else if (near) {
       const k = 0.55 + 0.35 * Math.sin(this.time * 2.1);
       const at = near.target.find.home;
       set(1, at.x, at.y + 1.1, at.z, 7, 1.5 * k, 1.0 * k, 0.5 * k);
@@ -735,7 +1031,7 @@ export class Game {
     camera.fov = camera.aspect < 0.85 ? 74 : camera.aspect < 1.25 ? 64 : 58;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    this.snow.material.uniforms.uScale.value = h;
+    this.snow.material.uniforms.uScale.value = this.sparks.mesh.material.uniforms.uScale.value = h;
     shared.uTime.value = this.time;
     shared.uSkyTime.value = this.time + (this.skyAhead ?? 0);
     shared.uCam.value.copy(camera.position);
@@ -749,6 +1045,7 @@ export class Game {
     }
     const deep = SEA - camera.position.y;
     this.snow.visible = this.shoals.mesh.visible = under;
+    this.sparks.mesh.visible = under && shared.uDay.value < 0.7;
     this.whale.mesh.visible = under && !!(this.whaleHome || this.whaleChurch || this.whale.line);
     this.jellies.mesh.visible = under && deep < 74;
     this.chain.group.visible = under && !!view;
@@ -837,6 +1134,7 @@ export class Game {
     pipe.hurt = Math.max(0, pipe.hurt - dt * 0.7);
     pipe.wet = Math.max(0, pipe.wet - dt * 0.75);
     this.fade += (this.fadeTo - this.fade) * ease(2.6, dt);
+    shared.uDay.value += (this.dayTo - shared.uDay.value) * ease(0.4, dt);
     let above = null;
 
     if (this.mode === "film") {
@@ -918,7 +1216,7 @@ export class Game {
       whale.update(this.time, at.x, at.y, at.z);
     }
     const far = this.stalker?.far ?? 999;
-    this.sound.update({ under: this.under, thrust: pilot.thrust, beast: this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", layers: this.film ? 0 : Math.max(this.delivered ?? 0, 0), film: this.film?.sound });
+    this.sound.update({ under: this.under, thrust: pilot.thrust, beast: this.mode === "dive" && this.bus.mesh.visible ? clamp(1 - (far - 4) / 58, 0, 1) * this.bus.lights.value : 0, playing: this.mode === "dive" || this.mode === "sink", layers: this.film || !this.town ? 0 : Math.ceil((this.delivered / this.targets.length) * 4), film: this.film?.sound });
     this.hud.update(this.time, (text) => this.sound.voice(text));
   }
 

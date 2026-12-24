@@ -26,9 +26,15 @@ function hull() {
   }
   // The front window, and someone sitting behind it.
   s.ring(0.6, 0.06, BRASS, { gloss: 0.9, at: [0, 0, 1.46] }, 8, 36);
-  s.ball(0.56, "#0a1a1c", { gloss: 1, at: [0, 0, 1.34], size: [1, 1, 0.62] }, 24, 16);
-  s.ball(0.5, WARM, { glow: 0.55, at: [0, -0.06, 1.42], size: [0.95, 0.8, 0.6] }, 20, 14);
-  s.ball(0.17, "#170c08", { at: [0, 0.03, 1.71], size: [1, 1.12, 0.5] }, 12, 10).ball(0.27, "#170c08", { at: [0, -0.31, 1.66], size: [1, 0.72, 0.4] }, 12, 10);
+  s.add(new THREE.CircleGeometry(0.62, 44), WARM, { gloss: 0.9, glow: 0.85, at: [0, 0, 1.4] });
+  const who = new THREE.Shape();
+  who.absarc(0, 0, 0.59, -Math.PI / 2 - 0.7, -Math.PI / 2 + 0.7, false);
+  who.bezierCurveTo(0.4, -0.22, 0.22, -0.2, 0.09, -0.15);
+  who.absarc(0, 0.05, 0.185, -1.05, Math.PI + 1.05, false);
+  who.bezierCurveTo(-0.22, -0.2, -0.4, -0.22, -0.38, -0.45);
+  s.add(new THREE.ShapeGeometry(who, 20), "#170c08", { at: [0, 0, 1.44] });
+  // What they hold on to.
+  s.ring(0.19, 0.022, BRASS, { gloss: 0.9, at: [0, -0.34, 1.49], turn: [-0.5, 0, 0] }, 6, 26);
   // Round windows in the sides: warm, so you can see that someone is home.
   for (const x of [-1, 1]) for (const [z, r, high] of [[0.22, 0.9, 0.2], [-0.32, 0.86, 0.2]]) {
     const a = 0.24;
@@ -76,15 +82,50 @@ function hull() {
   return s;
 }
 
-function propeller() {
+/** What people build in later. Each piece shows, so you can see how far you have come. */
+const EXTRAS = [
+  [1, (s) => {
+    // A second pair of air tanks, high on the flanks.
+    for (const x of [-1, 1]) {
+      s.add(new THREE.CapsuleGeometry(0.2, 1.05, 6, 16), "#a3261c", { gloss: 0.85, at: [x * 0.77, 0.74, -0.42], turn: [Math.PI / 2, 0, 0] });
+      for (const z of [-0.78, -0.08]) s.ring(0.21, 0.024, BRASS, { gloss: 0.9, at: [x * 0.77, 0.74, z] }, 6, 18).box(0.05, 0.2, 0.06, BRASS, { gloss: 0.8, at: [x * 0.66, 0.6, z], turn: [0, 0, x * 0.7] });
+      s.ball(0.07, BRASS, { gloss: 0.9, at: [x * 0.77, 0.74, -1.16] }, 10, 8).bent([[x * 0.77, 0.74, -1.16], [x * 0.62, 0.86, -1.12], [x * 0.46, 0.96, -0.7]], 0.022, BRASS, { gloss: 0.9 }, 10, 6);
+    }
+  }],
+  [4, (s) => {
+    // The third one lies across the back.
+    s.add(new THREE.CapsuleGeometry(0.24, 0.78, 6, 16), "#c98f35", { gloss: 0.85, at: [0, 1.0, -1.08], turn: [0, 0, Math.PI / 2] });
+    for (const x of [-0.3, 0.3]) s.ring(0.25, 0.026, IRON, { gloss: 0.7, at: [x, 1.0, -1.08], turn: [0, Math.PI / 2, 0] }, 6, 20).box(0.06, 0.24, 0.1, IRON, { gloss: 0.6, at: [x, 0.8, -1.05] });
+    s.bent([[0, 1.24, -1.08], [0, 1.4, -0.96], [0, 1.3, -0.6], [0, 1.22, -0.5]], 0.026, IRON, { gloss: 0.6 }, 12, 6);
+  }],
+  [5, (s) => {
+    // Copper plates over the places where it bites.
+    for (const [from, wide, z, long] of [[0.42, 0.62, 0.36, 0.46], [2.1, 0.62, 0.36, 0.46], [2.62, 0.5, -0.32, 0.42], [6.68 - Math.PI * 2, 0.5, -0.32, 0.42], [3.5, 0.6, 0.3, 0.5], [5.2, 0.6, 0.3, 0.5]]) {
+      const r = z > 0 ? 0.972 : 0.945;
+      const g = new THREE.CylinderGeometry(r, r, long, 10, 1, true, Math.PI / 2 - from - wide, wide);
+      s.add(g, "#b5562a", { gloss: 1, at: [0, 0, z], turn: [Math.PI / 2, 0, 0] });
+      for (const e of [0.05, 0.35, 0.65, 0.95]) for (const side of [-1, 1]) {
+        const a = -(from + wide * e);
+        s.ball(0.02, BRASS, { gloss: 1, at: [Math.cos(a) * (r + 0.004), Math.sin(a) * (r + 0.004), z + side * (long / 2 - 0.035)] }, 6, 4);
+      }
+    }
+  }],
+  [6, (s) => {
+    // A brass ear for the sonar.
+    s.turned([[0.03, 0.0], [0.05, 0.02], [0.16, 0.1], [0.27, 0.24], [0.3, 0.32]], BRASS, { gloss: 1, at: [-0.34, 1.5, 0.2], turn: [1.1, 0, 0.25] }, 24).turned([[0.29, 0.32], [0.255, 0.24], [0.14, 0.11], [0.001, 0.06]], "#e7c67a", { gloss: 1, glow: 0.06, at: [-0.34, 1.5, 0.2], turn: [1.1, 0, 0.25] }, 24);
+    s.bent([[-0.3, 0.95, 0.1], [-0.36, 1.25, 0.14], [-0.34, 1.5, 0.2]], 0.032, IRON, { gloss: 0.6 }, 10, 7).ball(0.045, [1, 0.62, 0.27], { glow: 1.2, at: [-0.36, 1.6, 0.42] }, 10, 8);
+  }],
+];
+
+function propeller(blades = 3, size = 1, color = BRASS) {
   const s = new Shape();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < blades; i++) {
     const g = new THREE.SphereGeometry(0.3, 12, 8);
-    g.scale(0.42, 1, 0.09);
+    g.scale(0.42 * (blades > 3 ? 0.82 : 1), size, 0.09);
     g.rotateY(0.62);
-    g.translate(0, 0.36, 0);
-    g.rotateZ((i / 3) * Math.PI * 2);
-    s.add(g, BRASS, { gloss: 0.9 });
+    g.translate(0, 0.36 * size, 0);
+    g.rotateZ((i / blades) * Math.PI * 2);
+    s.add(g, color, { gloss: 0.9 });
   }
   return s.turned([[0.001, 0.2], [0.07, 0.14], [0.1, 0], [0.1, -0.08]], BRASS, { gloss: 0.9, turn: [-Math.PI / 2, 0, 0] }, 14);
 }
@@ -113,9 +154,25 @@ export class Submarine {
     this.propeller.position.z = -2.12;
     this.lamp = make(lampHead());
     this.lamp.position.set(0, -0.86, 1.72);
-    this.group.add(this.body, this.propeller, this.lamp);
+    this.better = make(propeller(5, 1.02, "#c0432c"));
+    this.better.position.z = -2.12;
+    this.extras = EXTRAS.map(([from, build]) => {
+      const shape = new Shape();
+      build(shape);
+      return { from, mesh: make(shape) };
+    });
+    this.group.add(this.body, this.propeller, this.better, this.lamp, ...this.extras.map((one) => one.mesh));
+    this.fit(0);
     this.lampPoint = new THREE.Vector3();
     this.spin = 0;
+  }
+
+  /** Shows what has been built in after this many things came home. */
+  fit(n) {
+    for (const { from, mesh } of this.extras) mesh.visible = n >= from;
+    this.propeller.visible = n < 2;
+    this.better.visible = n >= 2;
+    this.lamp.scale.setScalar(n > 2 ? 1.34 : 1);
   }
 
   /** Points the lamp in a direction of the world. */
@@ -131,7 +188,7 @@ export class Submarine {
 
   update(dt, turning) {
     this.spin += dt * turning;
-    this.propeller.rotation.z = this.spin;
+    this.propeller.rotation.z = this.better.rotation.z = this.spin;
     this.group.updateMatrixWorld();
     this.lampPoint.set(0, 0, 0.3).applyMatrix4(this.lamp.matrixWorld);
   }

@@ -227,7 +227,7 @@ export class Sound {
     [523, 659, 784, 1047].forEach((f, i) => this.tone(f, { at: i * 0.09, long: 1.3, loud: 0.16, type: "triangle", wet: 0.7 }));
   }
   deliver(i) {
-    const root = [294, 330, 392, 440][i % 4];
+    const root = [262, 294, 330, 392, 440, 523, 587][i % 7];
     [1, 1.25, 1.5, 2, 2.5].forEach((k, n) => this.tone(root * k, { at: n * 0.07, long: 2.4, loud: 0.12, type: "triangle", wet: 0.5 }));
   }
   splash() {
@@ -255,6 +255,21 @@ export class Sound {
     this.burst({ long: 1.1, loud: 0.9, from: 700, to: 60, wet: 0.7 });
     this.tone(70, { to: 28, long: 1.2, loud: 0.8, type: "square", wet: 0.6, low: 190 });
     for (let i = 0; i < 16; i++) this.bubble(0.1 + Math.random() * 1.6);
+  }
+  /** An old car wakes up: two tones that never quite agreed, through three hundred years of silt. */
+  horn(loud) {
+    for (const [f, k] of [[349, 1], [437, 0.8], [174, 0.7]]) this.tone(f, { to: f * 0.97, long: 0.62, loud: 0.34 * k * loud, type: "square", attack: 0.02, wet: 0.7, low: 500 + loud * 1300 });
+  }
+  /** And this is the end of it. */
+  crunch(loud) {
+    this.burst({ long: 1, loud: 0.95 * loud, from: 2600, to: 80, wet: 0.7 });
+    this.tone(190, { to: 44, long: 0.8, loud: 0.5 * loud, type: "sawtooth", wet: 0.7, low: 900 });
+    for (let i = 0; i < 6; i++) this.tone(900 + Math.random() * 1700, { at: 0.04 + Math.random() * 0.6, to: 260 + Math.random() * 500, long: 0.25 + Math.random() * 0.5, loud: 0.08 * loud, type: "triangle", wet: 0.8 });
+    for (let i = 0; i < 14 * loud; i++) this.bubble(0.1 + Math.random() * 1.5);
+  }
+  /** Something slips out of the basket. */
+  slip() {
+    [1047, 784, 587, 440].forEach((f, i) => this.tone(f, { at: 0.2 + i * 0.11, long: 0.7, loud: 0.12, type: "triangle", wet: 0.7 }));
   }
   whale() {
     const t0 = [0, 1.7, 3.0];
