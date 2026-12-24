@@ -101,6 +101,16 @@ export class TownView {
     for (const one of this.loose) one.mesh.visible = one.when !== (on ? "later" : "then");
   }
 
+  /** The plants around a place, for whoever wants to take a picture there: { x, z, foot, top }. */
+  plants(x, z, reach) {
+    const out = [];
+    for (const { list, plant } of this.loose) {
+      if (!plant) continue;
+      for (let i = 0; i < list.length; i += 8) if (Math.abs(list[i] - x) < reach && Math.abs(list[i + 2] - z) < reach) out.push({ x: list[i], z: list[i + 2], foot: list[i + 1], top: list[i + 1] + list[i + 5] });
+    }
+    return out;
+  }
+
   groundAt(x, z) {
     const { cells, step } = this.world;
     const i = Math.floor(x / CHUNK);

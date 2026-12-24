@@ -314,8 +314,9 @@ function tuft() {
 
 /** Shows only the things near the player, from lists of many thousands. */
 export class Scatter {
-  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide, ground = false, leaf = false, when = "" } = {}) {
+  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide, ground = false, leaf = false, plant = false, when = "" } = {}) {
     this.list = list;
+    this.plant = plant;
     this.when = when;
     this.radius = radius;
     this.most = Math.min(most, Math.max(1, list.length / 8));
@@ -399,8 +400,8 @@ export function makeLoose(loose, amount = 1) {
     new Scatter(moon(), loose.moons, { move: stay, radius: 170, most: 40 }),
     new Scatter(rock(), loose.rubble, { move: stay, radius: 80, most: 500, when: "later" }),
     new Scatter(coral(), loose.coral, { move: coralColor, radius: 46, most: Math.round(130 * amount), when: "later" }),
-    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: sway, radius: 52, most: Math.round(700 * amount), side: two, cast: false, when: "later" }),
-    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: sway, radius: 84, most: Math.round(620 * amount), side: two, when: "later" }),
+    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: sway, radius: 52, most: Math.round(700 * amount), side: two, cast: false, plant: true, when: "later" }),
+    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: sway, radius: 84, most: Math.round(620 * amount), side: two, plant: true, when: "later" }),
     new Scatter(tree(), loose.trees, { move: leafy, radius: 170, most: Math.round(230 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
     new Scatter(bush(), loose.bushes, { move: leafy, radius: 90, most: Math.round(160 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
     new Scatter(tuft(), loose.tufts, { move: leafy, radius: 26, most: Math.round(3600 * amount), side: two, cast: false, ground, when: "then" }),

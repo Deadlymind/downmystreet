@@ -297,6 +297,71 @@ export class Sound {
     this.tone(2350, { long: 0.16, loud: 0.05, type: "triangle", wet: 0.15 });
     this.tone(3710, { long: 0.09, loud: 0.03, wet: 0.15 });
   }
+  /** The horn of the 6:04, three tones that do not belong together. */
+  hoot(loud) {
+    if (loud <= 0) return;
+    for (const [f, k] of [[233, 1], [277, 0.8], [392, 0.5]]) this.tone(f, { to: f * 0.94, long: 1.7, loud: 0.3 * k * loud, type: "sawtooth", attack: 0.09, wet: 0.95, low: 380 + loud * 900 });
+    this.burst({ long: 1.4, loud: 0.12 * loud, from: 2600, to: 900, type: "bandpass", wet: 0.8 });
+  }
+  /** Its wheels are gone. The beat has stayed. */
+  wheels(loud) {
+    if (loud <= 0) return;
+    for (const at of [0, 0.11]) {
+      this.tone(74, { at, to: 41, long: 0.2, loud: 0.42 * loud * loud, wet: 0.5 });
+      this.burst({ at, long: 0.09, loud: 0.2 * loud * loud, from: 1500, to: 340, type: "bandpass", wet: 0.5 });
+    }
+  }
+  /** The doors open at the platform. */
+  chime(loud) {
+    [659, 523].forEach((f, i) => this.tone(f, { at: i * 0.42, long: 1.4, loud: 0.17 * loud, type: "triangle", wet: 0.7 }));
+    this.burst({ at: 0.9, long: 0.7, loud: 0.16 * loud, from: 1800, to: 500, type: "bandpass", wet: 0.5 });
+  }
+  /** One foot of the crab on old asphalt. */
+  foot(loud) {
+    if (loud <= 0) return;
+    this.burst({ long: 0.05, loud: 0.62 * loud, from: 2200 + Math.random() * 1200, to: 800, type: "bandpass", wet: 0.35, q: 2 });
+    this.tone(210 + Math.random() * 50, { to: 110, long: 0.07, loud: 0.13 * loud, wet: 0.3 });
+  }
+  /** A trolley full of tins comes down on its wheels. */
+  rattle(loud) {
+    if (loud <= 0) return;
+    for (let i = 0; i < 9; i++) this.tone(900 + Math.random() * 2600, { at: i * 0.045 + Math.random() * 0.03, to: 700, long: 0.1 + Math.random() * 0.16, loud: 0.09 * loud, type: "triangle", wet: 0.4 });
+    this.burst({ long: 0.3, loud: 0.34 * loud, from: 3200, to: 700, type: "bandpass", wet: 0.4 });
+  }
+  /** Eighteen small fish that got a fright, and liked it. */
+  giggle(loud) {
+    if (loud <= 0) return;
+    for (let i = 0; i < 16; i++) {
+      const f = 900 + Math.random() * 900;
+      this.tone(f, { at: Math.random() * 0.9, to: f * 1.35, long: 0.09, loud: 0.05 * loud, type: "sine", wet: 0.6 });
+    }
+  }
+  /** Fifteen books open at once. */
+  flutter(loud) {
+    if (loud <= 0) return;
+    for (let i = 0; i < 26; i++) this.burst({ at: i * 0.055 + Math.random() * 0.05, long: 0.06, loud: 0.13 * loud * (1 - i / 34), from: 2300 + Math.random() * 1500, to: 700, type: "bandpass", wet: 0.35 });
+  }
+  /** A brass bell on a leather strap. Every cow has a tone of its own. */
+  cowbell(loud, i) {
+    const f = [540, 610, 480, 820, 570][i % 5];
+    for (const [k, l] of [[1, 1], [1.48, 0.5], [2.7, 0.22]]) this.tone(f * k, { long: 0.5 / k, loud: 0.17 * l * loud, type: "triangle", wet: 0.45 });
+  }
+  moo(loud) {
+    this.tone(128, { to: 92, long: 1.9, loud: 0.2 * loud, type: "sawtooth", attack: 0.35, wet: 0.7, low: 420 });
+    this.tone(131, { at: 0.05, to: 94, long: 1.8, loud: 0.12 * loud, type: "triangle", attack: 0.4, wet: 0.7 });
+  }
+  /** The camera on the boat. */
+  shutter() {
+    this.burst({ long: 0.03, loud: 0.42, from: 3800, to: 1500, type: "bandpass", wet: 0.1, q: 2 });
+    this.burst({ at: 0.09, long: 0.045, loud: 0.32, from: 2400, to: 900, type: "bandpass", wet: 0.1, q: 2 });
+    for (let i = 0; i < 7; i++) this.tone(520 + i * 12, { at: 0.16 + i * 0.045, long: 0.03, loud: 0.03, type: "square", wet: 0.1, low: 1800 });
+  }
+  /** Rails that carry something heavy, still a good way off. */
+  hum(loud) {
+    if (loud <= 0) return;
+    this.tone(61, { to: 88, long: 3.4, loud: 0.3 * loud, type: "sawtooth", attack: 1.4, wet: 0.6, low: 260 });
+    this.tone(733, { to: 760, long: 3, loud: 0.035 * loud, type: "sine", attack: 1.6, wet: 0.8 });
+  }
   /** The front door on its old hinges. */
   creak(shut = false) {
     for (let i = 0; i < 11; i++) {

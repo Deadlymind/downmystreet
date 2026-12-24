@@ -12,7 +12,7 @@ function blocks(value, found = new Set()) {
   return found;
 }
 
-self.onmessage = async ({ data: { id, place } }) => {
+self.onmessage = async ({ data: { id, place, ready } }) => {
   try {
     const town = await loadTown(place, (done, of) => self.postMessage({ id, step: "map", done, of }));
     self.postMessage({ id, step: "build" });
@@ -55,6 +55,11 @@ self.onmessage = async ({ data: { id, place } }) => {
       plan = null;
     }
     self.postMessage({ id, step: "rooms", plan, fit, paper }, plan ? [...blocks({ plan, fit }), ...(paper ? [paper] : [])] : []);
+    // The animals come last: hardly any of them is in sight at the beginning of a dive.
+    const { draw, look } = await import("../wild/draw.js");
+    const drawings = {};
+    for (const den of town.dens) if (!ready.includes(look(den))) drawings[look(den)] ??= draw(den);
+    self.postMessage({ id, step: "animals", drawings }, [...blocks(drawings)]);
   } catch (error) {
     self.postMessage({ id, step: "failed", message: error instanceof Error ? error.message : String(error) });
   }

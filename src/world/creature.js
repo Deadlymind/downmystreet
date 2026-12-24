@@ -22,6 +22,13 @@ const girth = (u) => {
   return [1.62 * nose * (0.2 + 0.8 * tail) * (1 + 0.16 * Math.exp(-(((u - 0.09) / 0.045) ** 2))), 2.2 * nose * (0.14 + 0.86 * tail)];
 };
 
+/** How quickly the body gets wider at a place: there its skin looks a little forwards, at the nose completely. */
+const slope = (u, c, s) => {
+  const [a, b] = [Math.max(0, u - 0.004), Math.min(1, u + 0.004)];
+  const [thin, thick] = [girth(a), girth(b)];
+  return ((thick[0] - thin[0]) * Math.abs(c) + (thick[1] - thin[1]) * Math.abs(s)) / ((b - a) * LENGTH);
+};
+
 function body() {
   const position = [];
   const normal = [];
@@ -41,13 +48,14 @@ function body() {
       const y = Math.sign(s) * Math.abs(s) ** 0.8 * h;
       position.push(x, y, u);
       const n = new THREE.Vector2(c * h, s * w).normalize();
-      normal.push(n.x, n.y, u < 0.03 ? 0.7 : 0);
+      normal.push(n.x, n.y, u ? slope(u, n.x, n.y) : 1);
       part.push(0);
       if (i) {
         const p = (i - 1) * sides;
         const q = i * sides;
         const next = (k + 1) % sides;
-        index.push(p + k, p + next, q + k, p + next, q + next, q + k);
+        // The spine runs backwards, so the corners go round the other way: the skin has to face outwards, or no lamp ever lights it.
+        index.push(p + k, q + k, p + next, p + next, q + k, q + next);
       }
     }
   }
@@ -116,10 +124,10 @@ export class NightBus {
         uniform float uLights, uJaw; uniform vec4 uEye; varying vec3 vPos, vNor, vBody; varying float vPart;
         void main(){
           vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n; float along=vBody.z*${LENGTH.toFixed(1)}; vec4 g=noise4(vec2(along*1.9,vBody.y*2.3)), w=noise4(vec2(along*.42,vBody.y*.7+3.));
-          vec3 c=mix(vec3(.018,.022,.026),vec3(.060,.066,.062),smoothstep(.45,.8,w.r*.7+g.r*.3)); c=mix(c,vec3(.115,.105,.085),smoothstep(.1,-1.6,vBody.y)*.7*step(vPart,.5));
-          float gloss=.62; vec3 glow=vec3(0.); float through=0.;
+          vec3 c=mix(vec3(.024,.029,.034),vec3(.078,.086,.080),smoothstep(.45,.8,w.r*.7+g.r*.3)); c=mix(c,vec3(.115,.105,.085),smoothstep(.1,-1.6,vBody.y)*.7*step(vPart,.5));
+          vec4 f=noise4(vec2(along*5.3,vBody.y*6.1)); float gloss=.03+.12*smoothstep(.40,.74,f.r*.7+w.g*.3); vec3 glow=vec3(0.); float through=0.;
           // Long scars and folds.
-          float fold=abs(noise4(vec2(along*.7,vBody.y*5.)).g-.5); c*=.6+.4*smoothstep(.0,.05,fold); n=normalize(n+vec3(g.g-.5,g.b-.5,g.r-.5)*.30);
+          float fold=abs(noise4(vec2(along*.7,vBody.y*5.)).g-.5); c*=.6+.4*smoothstep(.0,.05,fold); n=normalize(n+vec3(g.g-.5,g.b-.5,g.r-.5)*.42+vec3(f.g-.5,f.b-.5,f.r-.5)*.34);
           if(vPart<.5){
             // Windows. Wrong ones: they breathe.
             float step1=2.15; float x=along-5.6; float cell=floor(x/step1); vec2 q=vec2(fract(x/step1)-.5,0.)*step1; q.y=vBody.y-.42;

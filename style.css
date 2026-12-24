@@ -105,6 +105,9 @@ label{display:block;font-weight:600;margin-bottom:7px}
 /* An old car wears a number plate. */
 #marks .car span{background:#f0c23c;color:#11161c;border-color:#11161c}
 #marks .car path{fill:#f0c23c}
+/* Something alive that nobody knows yet. */
+#marks .wild span{background:var(--white);color:var(--enamel);border-color:var(--enamel)}
+#marks .wild path{fill:var(--white)}
 #hold{position:absolute;left:-40px;top:-40px;width:80px;height:80px;opacity:0;transition:opacity .2s;transform-origin:center}
 #hold circle{fill:none;stroke:#04141b99;stroke-width:9}
 #hold circle+circle{stroke:var(--lamp);stroke-width:6;stroke-linecap:round;stroke-dasharray:0 100;transform:rotate(-90deg);transform-origin:center}
@@ -132,7 +135,7 @@ body[data-mode="inside"] :is(#air,#t-ping,.for-street),body:not([data-mode="insi
 #card{padding:22px 26px 24px;border-radius:12px;background:#04141be0;left:max(20px,calc(var(--edge) - 26px));bottom:var(--foot)}
 #card h2,#menu h2{font:700 46px/1 var(--sign);color:#fff;text-wrap:balance}
 #card p{font-size:19px;max-width:32em;text-wrap:pretty}
-#menu{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:28px 32px 30px;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto}
+#menu{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:28px 32px 30px;width:min(612px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto}
 #menu::backdrop{background:#020b10b8}
 #menu[open]{display:grid;gap:18px}
 #menu dl{display:grid;gap:7px}
@@ -181,6 +184,27 @@ body:has(#drawing[open]) :is(#tip,#radio){visibility:hidden}
   #drawing p{align-self:end}
   #drawing .row{align-self:start}
 }
+/* The album: photos with a white edge, and four paper corners where one is still missing. */
+.print{margin:0;background:#f6f2e6;color:var(--ink);padding:8px 8px 11px;border-radius:2px;box-shadow:0 16px 30px -18px #000}
+.print img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:#0a1c26}
+.print b{display:block;font:700 25px/1.05 var(--sign);margin:9px 3px 0}
+.print p,.print figcaption span{display:block;font-size:15px;line-height:1.35;margin:2px 3px 0;text-wrap:pretty}
+.print small{display:block;font-size:13.5px;line-height:1.35;margin:6px 3px 0;color:#4a5570;overflow-wrap:anywhere}
+/* It lies above the list of things to find, whatever its height is. */
+#photo{position:absolute;left:var(--edge);bottom:calc(var(--foot) + var(--list,52px) + 26px);width:236px;transform:rotate(-2deg);animation:print .6s cubic-bezier(.2,.8,.3,1);transition:opacity .4s}
+#photo.gone{opacity:0}
+@keyframes print{0%{transform:translate(calc(-100% - var(--edge)),30px) rotate(-9deg)}100%{transform:rotate(-2deg)}}
+.touch #photo{width:170px}
+.touch #photo b{font-size:21px;margin-top:6px}
+#album{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:26px 30px 28px;width:min(1060px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow:auto}
+#album::backdrop{background:#020b10b8}
+#album[open]{display:grid;gap:14px}
+#album h2{font:700 46px/1 var(--sign);color:#fff}
+#album-count{max-width:44em;text-wrap:pretty}
+#prints{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(214px,100%),1fr));gap:24px 20px;margin:8px 0 12px}
+#prints .missing{--c:#5f7a80;padding:8px;min-height:150px;display:grid;align-content:center;justify-items:center;text-align:center;border-radius:2px;background:linear-gradient(135deg,var(--c) 50%,transparent 0) 0 0/19px 19px,linear-gradient(225deg,var(--c) 50%,transparent 0) 100% 0/19px 19px,linear-gradient(45deg,var(--c) 50%,transparent 0) 0 100%/19px 19px,linear-gradient(315deg,var(--c) 50%,transparent 0) 100% 100%/19px 19px;background-repeat:no-repeat;background-color:#04141b}
+#prints .missing p{max-width:15em;font-size:16px;line-height:1.4;padding:0 18px;text-wrap:balance}
+#animals{justify-self:start;padding:2px 0}
 /* The evening as a video: first the shape, then the film while it is made, then the finished one. */
 #video{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:26px 30px 28px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 #video::backdrop{background:#020b10b8}
@@ -254,7 +278,13 @@ body:is([data-mode="film"],[data-mode="dive"],[data-mode="inside"],[data-mode="s
   .plate button{padding:0 16px}
   #start,#ready,#invited{gap:12px;bottom:calc(var(--foot) + 62px)}
   #invited h2,#write h2,#video h2{font-size:38px}
-  #write,#video{padding:20px 18px 22px}
+  #write,#video,#album{padding:20px 18px 22px}
+  #album h2{font-size:38px}
+  #prints{grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));gap:18px 14px}
+  .print b{font-size:22px}
+  .print p{font-size:14.5px}
+  #prints .missing p{font-size:15px;padding:0 10px}
+  #photo,.touch #photo{width:150px}
   #ready .row{gap:4px 20px}
   .paper{--line:31px;padding:16px 18px}
   .paper textarea,.paper input{font-size:18px}
@@ -296,8 +326,12 @@ body:is([data-mode="film"],[data-mode="dive"],[data-mode="inside"],[data-mode="s
   body:is([data-mode="surface"],[data-mode="end"]) #radio{left:var(--edge);right:auto;transform:none;max-width:calc(100vw - var(--card) - var(--edge)*3)}
   #goals{gap:6px}
   .touch #goals small{display:none}
+  #photo,.touch #photo{width:140px;bottom:calc(var(--foot) + var(--list,52px) + 16px)}
+  #photo b,.touch #photo b{margin-top:4px}
+  #animals{display:none}
 }
 @media (max-height:480px) and (max-width:640px){
+  #answers:not(.found) button:nth-of-type(n+5){display:none}
   #street{max-width:calc(100vw - 354px)}
   #air ol:is(.two,.three){gap:2px}
   #air ol:is(.two,.three) li:nth-child(n){width:6px;height:6px;border-width:1px}

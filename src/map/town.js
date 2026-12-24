@@ -2,6 +2,7 @@
 // Everything is in metres around the address: x is east, z is south.
 import { areaOf, boundsOf, boxOf, centreOf, cutLine, cutRing, dice, distanceTo, Grid, hash, inside, nearestOn, tidy } from "./shape.js";
 import { raiseChurches } from "./church.js";
+import { findDens } from "./dens.js";
 import { loadTile, metresAt, tilesAround, toWorld, ZOOM } from "./tiles.js";
 import { frontOf } from "../world/rooms.js";
 
@@ -84,6 +85,21 @@ export function onRoof({ ring, holes, bounds: [x0, z0, x1, z1], x, z }) {
     if (room > best.room + 0.3) best = { ...at, room };
   }
   return { score: 0, x: best.x, z: best.z, nx: 0, nz: 1, wx: best.x, wz: best.z - Math.max(1.5, Math.min(3, best.room + 0.5)), roof: true };
+}
+
+/** The ground some animals keep free of cars and lamps: [x, z, radius]. */
+function roomFor(dens) {
+  const list = [];
+  for (const den of dens) {
+    if (den.kind === "pump") for (const k of [-2.6, 0, 2.6]) list.push([den.x + den.ux * k, den.z + den.uz * k, 3.4]);
+    else if (den.kind === "film") for (let d = 2; d < den.room; d += 3) list.push([den.x + den.nx * d, den.z + den.nz * d, 4]);
+    else if (den.kind === "lights") for (const { posts } of den.crossings) for (const [x, z] of posts) list.push([x, z, 1.6]);
+    else if (den.kind === "cows") list.push([den.x, den.z, den.r]);
+    else if (den.kind === "shopper") for (const [x, z] of den.walk) list.push([x, z, 3]);
+    else if (den.kind === "post") list.push([den.x, den.z, 2.4]);
+    else if (den.kind === "train") for (let i = 0; i < den.path.length; i += 2) list.push([den.path[i], den.path[i + 1], 2.5]);
+  }
+  return list;
 }
 
 export function buildTown(tiles, { lat, lon }) {
@@ -707,8 +723,9 @@ export function buildTown(tiles, { lat, lon }) {
       near++;
     }
   }
-  // Nothing stands on top of what you came for.
-  const spots = [[gate.x, gate.z, 3.6], [doorstep.x + gate.nx * 1.5, doorstep.z + gate.nz * 1.5, 3], ...finds.map((find) => [find.x, find.z, 3])];
+  const dens = findDens({ lat, lon, reach: REACH, far: FAR, pois, roads, greens, nodes, churches, finds, home, gate, tools: { houseAt, wallNear, roadNear, streetOf, waterAt, free } });
+  // Nothing stands on top of what you came for, or where an animal needs its room.
+  const spots = [[gate.x, gate.z, 3.6], [doorstep.x + gate.nx * 1.5, doorstep.z + gate.nz * 1.5, 3], ...finds.map((find) => [find.x, find.z, 3]), ...roomFor(dens)];
   const apart = (one) => spots.every(([x, z, r]) => Math.hypot(one.x - x, one.z - z) > r);
   for (const [name, list] of Object.entries(things)) things[name] = list.filter(apart);
   const freeCorners = corners.filter(apart);
@@ -731,6 +748,7 @@ export function buildTown(tiles, { lat, lon }) {
     waters,
     nodes,
     finds,
+    dens,
     grid,
     walls,
     houseAt,

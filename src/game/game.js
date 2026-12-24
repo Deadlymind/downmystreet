@@ -16,6 +16,8 @@ import { Signs } from "../world/signs.js";
 import { Submarine } from "../world/sub.js";
 import { makeOcean, ROOMS, Surface, waveAt } from "../world/surface.js";
 import { TownView } from "../world/town-view.js";
+import { Wild } from "../wild/wild.js";
+import { known, print, stick } from "./album.js";
 import { Solid } from "./collide.js";
 import { Film } from "./film.js";
 import { Hud } from "./hud.js";
@@ -26,7 +28,7 @@ import { forget, idOf, keep, kept } from "./save.js";
 import { Sound } from "./sound.js";
 import { Stalker } from "./stalker.js";
 import { Visit } from "./visit.js";
-import { count, FITTED, FOUND, FOUND_IN, HOUSE, listed, TALK, upper } from "./words.js";
+import { ANIMALS, count, FITTED, FOUND, FOUND_IN, HOUSE, listed, TALK, upper, WILD } from "./words.js";
 
 const smooth = (k) => k * k * (3 - 2 * k);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -62,7 +64,8 @@ export class Game {
     this.bus = new NightBus();
     this.chain = new Chain();
     this.surface = new Surface();
-    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.sparks.mesh, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group);
+    this.wild = new Wild(this);
+    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.sparks.mesh, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group, this.wild.group);
     this.input = new Input(canvas);
     this.pilot = new Pilot(this.sub, this.camera);
     this.hud = new Hud();
@@ -129,8 +132,8 @@ export class Game {
 
   /** Everything that throws a shadow in the light of the lamp. */
   casters() {
-    const { view, signs, chain, whale, bus, things } = this;
-    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...things.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
+    const { view, signs, chain, whale, bus, things, wild } = this;
+    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...wild.casters(), ...things.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
   }
 
   /** Puts the buoy, the village and the evening around a place. */
@@ -156,9 +159,13 @@ export class Game {
           this.settle(place, data.town, data.world);
           ready = this.prepare().catch(() => {});
           await ready;
-          if (id === this.job) done(data.town);
-        } else {
+          if (id !== this.job) return;
+          done(data.town);
+        } else if (data.step === "animals") {
           worker.terminate();
+          await ready;
+          if (id === this.job) this.wild.settle(this.town.dens, data.drawings, () => id !== this.job, () => this.rest(id)).catch((error) => console.warn(error));
+        } else {
           await ready;
           if (data.plan && id === this.job) this.furnish(data, id).catch((error) => console.warn(error));
         }
@@ -167,19 +174,20 @@ export class Game {
         event.preventDefault?.();
         if (id === this.job) fail(new Error(event.message || "worker"));
       };
-      worker.postMessage({ id, place: { lat: place.lat, lon: place.lon } });
+      worker.postMessage({ id, place: { lat: place.lat, lon: place.lon }, ready: this.wild.ready });
     });
   }
 
+  /** A pause between two steps of work in the background. The film of the evening comes first: nothing may make it stumble. */
+  async rest(id) {
+    do await new Promise((go) => setTimeout(go, this.mode === "film" ? 200 : 40));
+    while (this.mode === "film" && id === this.job);
+  }
   /** Builds the rooms of the house in the background, in small steps, so the picture on the screen never waits for them. */
   async furnish({ plan, fit, paper }, id) {
     const { renderer, camera, pipe, town } = this;
     const gone = () => id !== this.job;
-    // The film of the evening comes first: nothing may make it stumble.
-    const rest = async () => {
-      do await new Promise((go) => setTimeout(go, this.mode === "film" ? 200 : 40));
-      while (this.mode === "film" && !gone());
-    };
+    const rest = () => this.rest(id);
     await rest();
     if (gone()) return;
     const rooms = await Inside.build(plan, fit, rest);
@@ -256,6 +264,7 @@ export class Game {
   clear() {
     this.visit?.close();
     this.visit = null;
+    this.wild.clear();
     const { rooms } = this;
     if (rooms) {
       this.scene.remove(rooms.group);
@@ -294,6 +303,7 @@ export class Game {
     this.gateFloor = gate.roof ? this.solid.topAt(gate.x, gate.z) : ground(gate.x, gate.z);
     this.chain.put(gate.x, gate.z, this.gateFloor, gate.nx, gate.nz);
     this.jellies.spread(gate.x, gate.z);
+    this.shoals.climate(place.lat);
     const make = (thing, x, z, nx, nz, more) => {
       const find = new Find(thing);
       find.put(x, Math.max(ground(x, z), gate.roof && more.door ? this.solid.topAt(x, z) : -9) + 0.02, z, Math.atan2(nx, nz));
@@ -700,6 +710,94 @@ export class Game {
     await postcard(this.canvas, { street: this.name, town: this.place.town || this.town.town, line });
   }
 
+  /** An animal is close by, and in the picture for a moment already. */
+  meets(one) {
+    if (known(one.kind)) return;
+    this.flash = one;
+  }
+  /** Takes the photo for the album. */
+  develop() {
+    const one = this.flash;
+    this.flash = null;
+    if (this.mode !== "dive" || !this.town || this.dead > 0) return void (one.met = false);
+    const view = this.wild.view(one);
+    one.tries = (one.tries ?? 0) + 1;
+    if (view.score < 2.75 && one.tries < 5) {
+      // Something stands in the way. A moment later it may be better.
+      one.met = false;
+      one.seen = -1.4;
+      return;
+    }
+    const { place, town, name, sound } = this;
+    const photo = this.snapshot(view, print);
+    const n = stick(one.kind, { photo, street: one.den?.street || name, town: place.town || town.town || "" });
+    sound.shutter();
+    this.onPhoto?.({ kind: one.kind, photo, n });
+    this.wildSays(one.kind);
+  }
+  /** What Mara has to say about the animals. It waits for a quiet moment, and when none comes she keeps it to herself. */
+  wildSays(key, { urgent = false } = {}) {
+    if (!(key in WILD) || this.said.has(`wild-${key}`)) return;
+    if (urgent) this.once(`wild-${key}`, () => this.say(WILD[key], { urgent }));
+    else if (!this.word || this.word.key !== key) this.word = { key, until: this.time + 14 };
+  }
+  mutter() {
+    const { word, hud, stalker } = this;
+    if (!word) return;
+    if (this.time > word.until) this.word = null;
+    else if (hud.free(this.time) && !["show", "hunt"].includes(stalker.state)) {
+      this.word = null;
+      this.once(`wild-${word.key}`, () => this.say(WILD[word.key]));
+    }
+  }
+
+  /** One picture from another place, with a light beside the lens. `take` gets the canvas while the picture is still on it. */
+  snapshot({ eye, look, wide = 44, light = 5.5 }, take) {
+    const { camera, pipe, sub, canvas } = this;
+    const { uCam, uLampPos, uLampDir, uLampColor, uSubPos, uPing } = shared;
+    const before = [uLampPos, uLampDir, uLampColor, uSubPos].map(({ value }) => value.clone());
+    const { uHaze } = pipe.beam.uniforms;
+    const pose = { p: camera.position.clone(), q: camera.quaternion.clone(), ping: uPing.value.w, haze: uHaze.value, look: [pipe.fade, pipe.hurt, pipe.wet] };
+    camera.position.copy(eye);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(look);
+    // A print is wider than it is high. On a tall screen the picture has to be taken from further out to fit in.
+    const part = Math.min(1, camera.aspect / 1.5);
+    camera.fov = (Math.atan(Math.tan((wide * Math.PI) / 360) / part) * 360) / Math.PI;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    uCam.value.copy(eye);
+    // Nothing has to make way for the boat in this one.
+    uSubPos.value.copy(eye);
+    // The lamp stands aside, where no wall is in its way.
+    const { solid } = this;
+    for (const place of [[3.4, 2.4, -1], [-3.4, 2.4, -1], [1.4, 1.8, 0], [-1.4, 1.8, 0], [0.3, 0.8, 0]]) {
+      uLampPos.value.set(...place).applyQuaternion(camera.quaternion).add(eye);
+      uLampDir.value.copy(uLampPos.value).sub(look);
+      const long = uLampDir.value.length();
+      if (solid.look(look, uLampDir.value.divideScalar(long), long, 0.1) > long - 0.6) break;
+    }
+    uLampDir.value.negate();
+    uHaze.value *= 0.3;
+    uLampColor.value.setRGB(1, 0.84, 0.62).multiplyScalar(light);
+    uPing.value.w = 99;
+    [pipe.fade, pipe.hurt, pipe.wet] = [1, 0, 0];
+    sub.group.visible = false;
+    this.view.update(camera);
+    pipe.render(this.scene, camera, this.casters());
+    const out = take(canvas);
+    sub.group.visible = true;
+    [uLampPos, uLampDir, uLampColor, uSubPos].forEach(({ value }, i) => value.copy(before[i]));
+    uPing.value.w = pose.ping;
+    uHaze.value = pose.haze;
+    [pipe.fade, pipe.hurt, pipe.wet] = pose.look;
+    camera.position.copy(pose.p);
+    camera.quaternion.copy(pose.q);
+    // What is on the screen is the view of the boat again.
+    this.draw(0);
+    return out;
+  }
+
   arrive(kind) {
     this.mode = "surface";
     this.modeTime = 0;
@@ -871,7 +969,7 @@ export class Game {
     let holding = null;
     for (const target of this.things) {
       const { find } = target;
-      if (target.state !== "waiting" || !target.known || find.state !== "waiting") continue;
+      if (target.state !== "waiting" || !target.known || find.state !== "waiting" || target.carried) continue;
       const far = find.home.distanceTo(p);
       const calmEnough = pilot.v.length() < 4.4;
       if (far < 5.6 && calmEnough) {
@@ -919,7 +1017,7 @@ export class Game {
     }
     this.tendCars(dt);
     const lampLit = pilot.lampOn && !(this.dead > 0);
-    const what = stalker.update(dt, this.time, { p, lamp: lampLit, thrust: pilot.thrust, safe: chainFar < 10 });
+    const what = stalker.update(dt, this.time, { p, lamp: lampLit, thrust: pilot.thrust, safe: chainFar < 10 || !!this.wild.cover, cover: !!this.wild.cover });
     if (what === "hunt") {
       sound.hunt();
       this.once("hunt", () => this.say(TALK.hunt, { urgent: true }));
@@ -963,6 +1061,8 @@ export class Game {
       this.once("lost", () => this.say(TALK.lost));
     }
 
+    this.wild.update(dt, this.time);
+    this.mutter();
     this.stirWater(dt);
 
     // Signs and gauges.
@@ -990,6 +1090,23 @@ export class Game {
     // Coming up counts once you have really been down there.
     this.deepest = Math.max(this.deepest, depth);
     if (depth < 1.1 && this.diveTime > 7 && (brings || this.deepest > 9)) this.arrive("up");
+  }
+
+  /** Something large ran into the boat, and that costs air. */
+  struck(one, part, way) {
+    if (this.time < (this.sore ?? 0)) return;
+    this.sore = this.time + 4;
+    const { pilot, sound } = this;
+    sound.bite();
+    pilot.shake = 1.25;
+    this.pipe.hurt = 1;
+    this.dead = 1.6;
+    this.airLeft = Math.max(6, this.airLeft - this.loss * part);
+    const away = this.spare.copy(pilot.p).sub(one.at).setY(0);
+    // Out of its way, to the side somebody is already on.
+    const side = Math.sign(away.x * way.z - away.z * way.x) || 1;
+    pilot.v.set(way.x * 6 + way.z * side * 9, 3.5, way.z * 6 - way.x * side * 9);
+    this.wild.say(`hit-${one.kind}`, { urgent: true });
   }
 
   /** The front door. It was never locked: whoever waits right in front of it sends the eye on the hose inside. */
@@ -1185,6 +1302,8 @@ export class Game {
       const far = Math.hypot(car.x - pilot.p.x, car.y + 1 - pilot.p.y, car.z - pilot.p.z);
       put("car", car.x, car.y + 2, car.z, "Old car", "car", far, far > this.reach ? undefined : this.touch ? "Press the sonar" : "Press Space");
     }
+    // What answered the sonar and is not in the album yet.
+    if (loud > 0.05) for (const one of this.wild.strangers(pilot.p)) put(one.kind, one.x, one.y, one.z, ANIMALS[one.kind].tag, "wild", one.far);
     hang();
     const { holding } = this;
     if (holding && holding.hold > 0) ring(new THREE.Vector3(0, 0.6, 0).add(holding.find.home), holding.hold);
@@ -1235,7 +1354,7 @@ export class Game {
       const at = near.door ?? near.target.find.home;
       set(1, at.x, at.y + 1.1, at.z, 7, 1.5 * k, 1.0 * k, 0.5 * k);
     } else colors[1].set(0, 0, 0);
-    this.busLights(set);
+    this.wild.lights(set, this.bus);
   }
   /** What the windows of the Night Bus throw on the walls it passes. */
   busLights(set) {
@@ -1279,6 +1398,7 @@ export class Game {
     this.whale.mesh.visible = under && !!(this.whaleHome || this.whaleChurch || this.whale.line);
     this.jellies.mesh.visible = under && deep < 74;
     this.chain.group.visible = under && !!view;
+    this.wild.group.visible = under && !this.film && !visit?.inwards;
     if (this.shoals.mesh.visible && view) this.shoals.update(dt, this.time, camera.position, (x, z) => view.groundAt(x, z), (x, z, y) => this.solid.blocked(x, z, y, 1));
     pipe.exposure = under ? 1.25 : 1.0;
     pipe.shafts = (0.42 + 1.5 * Math.exp(-Math.max(0, deep) / 20)) * (visit?.outside ?? 1);
@@ -1399,6 +1519,7 @@ export class Game {
         this.hud.show(true);
         this.onMode?.("dive");
       }
+      this.wild.update(dt, this.time);
     } else if (this.mode === "dive") this.play(dt);
     else if (this.mode === "inside") this.visit.step(dt);
     else if (this.mode === "winch") {
@@ -1462,6 +1583,7 @@ export class Game {
       const dt = Math.min(0.05, ms / 1000);
       if (!this.paused) this.step(dt);
       this.draw(this.paused ? 0 : dt);
+      if (this.flash && !this.paused) this.develop();
       if (!this.warmScene) this.warm();
     });
   }

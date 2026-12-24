@@ -74,6 +74,48 @@ export const HOUSE = {
   hung: "The child's drawing hangs by the door of the yellow hut now, and nobody is allowed to touch it.",
 };
 
+/** The animals in the album: what Mara calls them, what is good to know, where to look for them, and what the sonar says from far away. */
+export const ANIMALS = {
+  post: { name: "The letterbox", about: "It only moves while nobody is looking.", hint: "Near every front door. Look twice." },
+  bus: { name: "The Night Bus", about: "It comes to lamps, and it hears your sonar.", hint: "It comes by itself, sooner than you’d like." },
+  lights: { name: "The traffic lights", about: "Red means the Night Bus is close.", hint: "On the corners where streets meet.", tag: "Something at the crossing" },
+  shopper: { name: "The trolley crab", about: "Give it a fright, and it’s only an old trolley.", hint: "Where people did their shopping.", tag: "Something at the shops" },
+  train: { name: "The 6:04", about: "It stops at the station, and for nothing else.", hint: "Follow the rails, but not too closely.", tag: "Something on the rails" },
+  trip: { name: "The school trip", about: "In the middle of it, the Night Bus can’t find you.", hint: "On the street in front of a school.", tag: "Something at the school" },
+  cows: { name: "The sea cows", about: "Hold still, and they think you’re one of them.", hint: "In a park or a meadow.", tag: "Something in the grass" },
+  books: { name: "The library books", about: "They come to your lamp to be read.", hint: "On the edge of a library’s roof.", tag: "Something at the library" },
+  film: { name: "The projectionist", about: "Swim through its light, and you’re in the film.", hint: "At a cinema or a theatre.", tag: "Something at the cinema" },
+  pump: { name: "The pump attendant", about: "Hold still, and it fills your tanks.", hint: "One of three, at a petrol station.", tag: "Something at the petrol station" },
+  window: { name: "The window ray", about: "It still circles the tower it came from.", hint: "High up, round a church, a mosque or a temple.", tag: "Something round the tower" },
+  bones: { name: "The museum whale", about: "Between its ribs, nobody looks for you.", hint: "Above the roof of a museum.", tag: "Something over the museum" },
+};
+/** What she says about them. */
+export const WILD = {
+  moved: "That letterbox. Was it standing there a minute ago?",
+  post: "Somebody lives in there! Look, it's waving.",
+  lights: "Those traffic lights are looking at you. Red means the Night Bus is close.",
+  hum: "The rails are humming. Get away from the track.",
+  train: "That's the 6:04. It's three hundred years late.",
+  "hit-train": "It didn't even slow down. Stay off the rails.",
+  scared: "Look at that. Even the Night Bus gets out of the way of that train.",
+  shopper: "A crab with a shopping trolley. Let it be, it's doing its shopping.",
+  cargo: { mouse: "That crab has put our jars in its trolley. Give it a fright. Press Space.", touch: "That crab has put our jars in its trolley. Give it a fright with the sonar." },
+  dropped: "It let go of them. They're lying right beside it.",
+  window: "Look up. One of the windows got away, and it took a lantern along.",
+  pump: "One of those petrol pumps has eyes. Hold still, I think it wants to help.",
+  full: "It has filled your tanks. We should have brought it something.",
+  trip: "A school trip. Two by two, and nobody gets lost.",
+  "in-trip": "Stay in the middle. With all of them around you, the Night Bus can't tell which one is you.",
+  books: "They sit up there like pigeons, and every one of them is a book.",
+  read: "They like your lamp. Nobody has read them for three hundred years.",
+  film: "There's a film on! Look at the wall.",
+  shadow: "You're in the picture. Everybody is looking at you.",
+  bones: "That one hung from the ceiling of the museum for a hundred years. Look at it now.",
+  "in-bones": "Between its ribs you look like something it has eaten. The Night Bus won't find you in there.",
+  cows: "Sea cows, in the grass. Where else?",
+  friends: "They think you're one of them. Take it as a compliment.",
+};
+
 export const FOUND = {
   school: "Give it a nudge. Listen to that, it still rings.",
   pharmacy: "Still sealed. They'll cry in the sick bay, and then they'll count every pill.",

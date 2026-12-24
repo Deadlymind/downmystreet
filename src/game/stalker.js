@@ -247,7 +247,7 @@ export class Stalker {
   }
 
   /** Returns "bite" in the moment it gets you, and "crunch" when it gets a car instead. */
-  update(dt, time, { p, lamp, thrust, safe }) {
+  update(dt, time, { p, lamp, thrust, safe, cover = false }) {
     const { bus } = this;
     if (this.state === "sleep") {
       this.far = 999;
@@ -315,7 +315,8 @@ export class Stalker {
     }
     // Can it see you?
     const sight = direct < 75 + this.keen * 25 && this.solid.look(p, head.clone().sub(p).normalize(), direct) > direct - 2.5;
-    if (safe || this.calm > 0) this.interest = Math.max(0, this.interest - dt * 0.4);
+    // Among other animals it loses sight of you much faster than beside the chain.
+    if (safe || this.calm > 0) this.interest = Math.max(0, this.interest - dt * (cover ? 1.4 : 0.4));
     else if (lamp) {
       const pull = direct < 28 ? 0.9 : sight ? 0.34 : direct < 95 ? 0.1 : -0.06;
       this.interest = Math.max(0, Math.min(1, this.interest + pull * (1 + this.keen * 0.35) * dt));
@@ -337,7 +338,7 @@ export class Stalker {
         this.target.y = Math.max(this.target.y, this.groundAt(this.target.x, this.target.z) + 2.4);
         bus.swim(dt, time, this.target, 9.6 + this.keen, 2.1);
         bus.jaw.value += ((direct < 17 ? 1 : 0) - bus.jaw.value) * Math.min(1, dt * 4);
-        if (direct < 3.9) {
+        if (direct < 3.9 && !cover) {
           this.state = "leave";
           this.interest = 0;
           this.calm = 32 - this.keen * 8;

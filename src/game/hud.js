@@ -16,6 +16,7 @@ export class Hud {
     this.tipBox = $("tip");
     this.radio = $("radio");
     this.outButton = $("out");
+    this.photo = $("photo");
     this.markPool = new Map();
     this.queue = [];
     this.until = 0;
@@ -103,7 +104,7 @@ export class Hud {
   marksAt(list, floor, time) {
     const slide = 1 - Math.exp(-9 * Math.max(0, time - (this.hung ?? 0)));
     this.hung = time;
-    const taken = [this.goalBox, this.thumbs].filter((box) => box.offsetWidth).map((box) => ({ left: box.offsetLeft, right: box.offsetLeft + box.offsetWidth, top: box.offsetTop, foot: box.offsetTop + box.offsetHeight }));
+    const taken = [this.goalBox, this.photo, this.thumbs].filter((box) => box.offsetWidth).map((box) => ({ left: box.offsetLeft, right: box.offsetLeft + box.offsetWidth, top: box.offsetTop, foot: box.offsetTop + box.offsetHeight }));
     taken.push({ left: -1e4, right: 1e4, top: floor, foot: 1e4 });
     for (const mark of list) {
       let one = this.markPool.get(mark.id);
@@ -174,6 +175,10 @@ export class Hud {
       this.until = 0;
     }
     this.queue.push(text);
+  }
+  /** Is nobody talking, and nothing waiting to be said? */
+  free(now) {
+    return !this.queue.length && now > this.until + 0.4;
   }
   quiet() {
     this.queue = [];

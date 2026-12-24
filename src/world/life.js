@@ -2,7 +2,7 @@
 import * as THREE from "../../vendor/three.module.min.js";
 import { uniformsWith, waterGlsl } from "../render/water.js";
 import { solidMaterial } from "./materials.js";
-import { Shape } from "./shapes.js";
+import { fin, rings, Shape, through } from "./shapes.js";
 
 /** Fine dust that is always around the camera and lights up in the lamp. */
 export function makeSnow(count = 5200) {
@@ -92,7 +92,7 @@ export class Sparks {
 }
 
 const swim = /* glsl */ `
-uniform vec4 uShoal[6]; uniform vec4 uHeading[6];
+uniform vec4 uShoal[6]; uniform vec4 uHeading[6]; uniform vec4 uCoat[6];
 void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
   int k=int(place.w+.5); vec4 home=uShoal[k]; float s=shape.w; vec3 r=place.xyz; float t=uTime*(.5+.35*fract(s*7.))+s*40.;
   vec3 o=vec3(r.x+sin(t*.7+r.z)*.7,r.y*.55+sin(t*.9+r.x*2.)*.35,r.z+cos(t*.6+r.y)*.7)*home.w;
@@ -102,7 +102,17 @@ void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
   p.x+=sin(uTime*(9.+smoothstep(7.,2.,near)*14.)+s*30.+position.z*7.)*.09*(.35-position.z);
   float c=cos(a), q=sin(a); mat2 m=mat2(c,-q,q,c); p.xz=m*p.xz; n.xz=m*n.xz; p+=at;
   vColor=mix(aColor,aColor*vec3(.75,.95,1.25),fract(s*13.));
+  // Warm water has other fish than cold water.
+  vColor=mix(vColor,uCoat[k].rgb*(.22+1.1*aColor.g)*(.8+.4*fract(s*13.)),uCoat[k].a);
 }`;
+
+/** Whole shoals in one colour, from the equator to the ice: up to which latitude, and six coats with their strength. */
+const COATS = [
+  [25, [[1, 0.72, 0.05, 1], [0.08, 0.3, 1, 1], [1, 0.34, 0.12, 1], [0.95, 0.9, 0.8, 0.7], [0.85, 0.2, 0.5, 0.9], [0.15, 0.85, 0.6, 0.9]]],
+  [38, [[1, 0.62, 0.2, 0.85], [0.3, 0.5, 0.9, 0.7], [0, 0, 0, 0], [0.9, 0.3, 0.2, 0.8], [0, 0, 0, 0], [0.95, 0.85, 0.3, 0.7]]],
+  [58, [[0, 0, 0, 0], [0.5, 0.62, 0.7, 0.5], [0.72, 0.42, 0.2, 0.75], [0, 0, 0, 0], [0.35, 0.6, 0.42, 0.55], [0, 0, 0, 0]]],
+  [91, [[0.75, 0.85, 0.95, 0.7], [0, 0, 0, 0], [0.5, 0.42, 0.3, 0.7], [0.75, 0.85, 0.95, 0.7], [0, 0, 0, 0], [0.9, 0.5, 0.42, 0.5]]],
+];
 
 export class Shoals {
   constructor(count = 620) {
@@ -132,9 +142,15 @@ export class Shoals {
     picture.vertexShader = picture.vertexShader.replace("float c=cos(iPlace.w), s=sin(iPlace.w); mat2 r=mat2(c,-s,s,c);", "").replace("p.xz=r*p.xz; n.xz=r*n.xz; p+=iPlace.xyz;", "");
     picture.uniforms.uShoal = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 2)) };
     picture.uniforms.uHeading = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
+    picture.uniforms.uCoat = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
     this.mesh = new THREE.Mesh(g, picture);
     this.mesh.frustumCulled = false;
     this.shoals = Array.from({ length: 6 }, (_, i) => ({ x: 0, y: -99, z: 0, a: i, size: 2.2 + i * 0.35, speed: 1.3 + (i % 3) * 0.5, turn: 0 }));
+  }
+  /** Which fish live here. */
+  climate(lat) {
+    const [, coats] = COATS.find(([most]) => Math.abs(lat) < most);
+    coats.forEach((coat, i) => this.mesh.material.uniforms.uCoat.value[i].set(...coat));
   }
   /** Keeps every shoal within sight, away from walls and above the ground. */
   update(dt, time, camera, ground, blocked) {
@@ -163,37 +179,6 @@ export class Shoals {
   }
 }
 
-/** A smooth line through rows of numbers. */
-function through(rows, t) {
-  const n = rows.length - 1;
-  const at = Math.min(n - 1e-6, Math.max(0, t * n));
-  const i = Math.floor(at);
-  const f = at - i;
-  const [a, b, c, d] = [rows[Math.max(0, i - 1)], rows[i], rows[i + 1], rows[Math.min(n, i + 2)]];
-  return b.map((v, k) => 0.5 * (2 * v + (c[k] - a[k]) * f + (2 * a[k] - 5 * v + 4 * c[k] - d[k]) * f * f + (3 * v - a[k] - 3 * c[k] + d[k]) * f * f * f));
-}
-const skin = (position, index) => {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  return g;
-};
-/** Joins rings of points into a closed skin; the rings run from the nose back, or from the root out. */
-function rings(count, sides, point, turned = false) {
-  const position = [];
-  const index = [];
-  for (let i = 0; i <= count; i++)
-    for (let k = 0; k < sides; k++) {
-      position.push(...point(i / count, (k / sides) * Math.PI * 2));
-      if (!i) continue;
-      const [a, b, c, d] = [(i - 1) * sides + k, (i - 1) * sides + ((k + 1) % sides), i * sides + k, i * sides + ((k + 1) % sides)];
-      if (turned) index.push(a, b, c, b, d, c);
-      else index.push(a, c, b, b, c, d);
-    }
-  return skin(position, index);
-}
-
 /** The back, the belly and the head of a humpback: [along, half width, up, down, middle]. */
 const WHALE = [
   [7.45, 0.02, 0.02, 0.03, -0.02], [7.2, 0.4, 0.17, 0.4, -0.02], [6.4, 0.86, 0.36, 0.92, 0], [5.2, 1.24, 0.6, 1.38, 0], [3.8, 1.54, 0.92, 1.62, 0], [2.1, 1.7, 1.18, 1.56, 0], [0.4, 1.66, 1.24, 1.3, 0.04],
@@ -204,14 +189,6 @@ const flank = (t, a) => {
   const s = Math.sin(a);
   return [Math.cos(a) * Math.max(0.002, w), mid + s * Math.max(0.002, s > 0 ? up : down), z];
 };
-/** A fin: cuts of [front, back, half thickness] from the root to the tip. */
-const fin = (cuts, thick, turned) =>
-  rings(18, 10, (t, a) => {
-    const [x0, y0, z0, x1, y1, z1, deep] = through(cuts, t);
-    const [c, s] = [Math.cos(a), Math.sin(a) * deep * (0.75 + 0.25 * Math.cos(a))];
-    return [(x0 + x1) / 2 + ((x0 - x1) / 2) * c + thick[0] * s, (y0 + y1) / 2 + ((y0 - y1) / 2) * c + thick[1] * s, (z0 + z1) / 2 + ((z0 - z1) / 2) * c];
-  }, turned);
-
 /** A whale, slow as weather. */
 export class Whale {
   constructor() {

@@ -1,6 +1,44 @@
 // A small workshop: puts simple shapes together into one mesh with colours in its corners.
 import * as THREE from "../../vendor/three.module.min.js";
 
+/** A smooth line through rows of numbers. */
+export function through(rows, t) {
+  const n = rows.length - 1;
+  const at = Math.min(n - 1e-6, Math.max(0, t * n));
+  const i = Math.floor(at);
+  const f = at - i;
+  const [a, b, c, d] = [rows[Math.max(0, i - 1)], rows[i], rows[i + 1], rows[Math.min(n, i + 2)]];
+  return b.map((v, k) => 0.5 * (2 * v + (c[k] - a[k]) * f + (2 * a[k] - 5 * v + 4 * c[k] - d[k]) * f * f + (3 * v - a[k] - 3 * c[k] + d[k]) * f * f * f));
+}
+export const skin = (position, index) => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+};
+/** Joins rings of points into a closed skin; the rings run from the nose back, or from the root out. */
+export function rings(count, sides, point, turned = false) {
+  const position = [];
+  const index = [];
+  for (let i = 0; i <= count; i++)
+    for (let k = 0; k < sides; k++) {
+      position.push(...point(i / count, (k / sides) * Math.PI * 2));
+      if (!i) continue;
+      const [a, b, c, d] = [(i - 1) * sides + k, (i - 1) * sides + ((k + 1) % sides), i * sides + k, i * sides + ((k + 1) % sides)];
+      if (turned) index.push(a, b, c, b, d, c);
+      else index.push(a, c, b, b, c, d);
+    }
+  return skin(position, index);
+}
+/** A fin: cuts of [front, back, half thickness] from the root to the tip. */
+export const fin = (cuts, thick, turned) =>
+  rings(18, 10, (t, a) => {
+    const [x0, y0, z0, x1, y1, z1, deep] = through(cuts, t);
+    const [c, s] = [Math.cos(a), Math.sin(a) * deep * (0.75 + 0.25 * Math.cos(a))];
+    return [(x0 + x1) / 2 + ((x0 - x1) / 2) * c + thick[0] * s, (y0 + y1) / 2 + ((y0 - y1) / 2) * c + thick[1] * s, (z0 + z1) / 2 + ((z0 - z1) / 2) * c];
+  }, turned);
+
 export class Shape {
   constructor() {
     this.position = [];

@@ -1,12 +1,13 @@
 // Ties the page to the game: the form, the cards and the menu.
 import { EXAMPLES, search } from "./map/search.js";
 import { SEA } from "./render/water.js";
+import { album, clearAlbum, KINDS, met } from "./game/album.js";
 import { Game, NAME } from "./game/game.js";
 import { pack, unpack } from "./game/letter.js";
 import { fileName } from "./game/postcard.js";
 import { forget, kept } from "./game/save.js";
 import { canFilm, makeVideo } from "./game/video.js";
-import { count } from "./game/words.js";
+import { ANIMALS, count } from "./game/words.js";
 
 const $ = (id) => document.getElementById(id);
 const { body } = document;
@@ -95,6 +96,8 @@ async function begin() {
     const list = kept();
     start.classList.toggle("back", list.length > 0);
     $("kept").hidden = !list.length;
+    $("animals").hidden = !met();
+    $("animals").textContent = `Animals you have met, ${met()} of ${KINDS.length}`;
     $("kept").querySelector("ul").replaceChildren(
       ...list.map((place) => {
         const item = document.createElement("li");
@@ -506,6 +509,55 @@ async function begin() {
   game.onHush = hush;
   $("hush").addEventListener("click", hush);
   document.addEventListener("visibilitychange", () => document.hidden && game.mode !== "film" && pause());
+
+  // The album with everybody who lives down there.
+  const book = $("album");
+  const leaf = (look, ...parts) => {
+    const item = document.createElement("li");
+    item.className = look;
+    item.append(...parts.map(([tag, text]) => Object.assign(document.createElement(tag), tag === "img" ? { src: text, alt: "", decoding: "async" } : { textContent: text })));
+    return item;
+  };
+  const open = () => {
+    const have = album();
+    const n = met();
+    $("album-count").textContent = n === KINDS.length ? "You have met every one of them." : `${n ? `${n} of ${KINDS.length} are in your album.` : "Your album is still empty."} Which ones you meet depends on what stood in a town: send out a sonar, and those you don’t know yet will answer.`;
+    $("prints").replaceChildren(
+      // Photos first, then the empty places.
+      ...[...KINDS].sort((a, b) => !have[a] - !have[b]).map((kind) => {
+        const { name, about, hint } = ANIMALS[kind];
+        const page = have[kind];
+        if (!page) return leaf("missing", ["p", hint]);
+        return leaf("print", ["img", page.photo], ["b", name], ["p", about], ["small", page.street && page.town && page.street !== page.town ? `${page.street}, ${page.town}` : page.street || page.town]);
+      }),
+    );
+    $("album-forget").hidden = !n;
+    book.showModal();
+    book.scrollTop = 0;
+    $("album-off").focus({ preventScroll: true });
+  };
+  $("animals").addEventListener("click", open);
+  $("menu-animals").addEventListener("click", open);
+  $("album-off").addEventListener("click", () => book.close());
+  twice($("album-forget"), "Yes, throw them away", () => {
+    clearAlbum();
+    back();
+    book.close();
+  });
+  const photo = $("photo");
+  let photoEnds = [];
+  game.onPhoto = ({ kind, photo: src, n }) => {
+    photoEnds.forEach(clearTimeout);
+    photo.hidden = true;
+    photo.classList.remove("gone");
+    photo.querySelector("img").src = src;
+    photo.querySelector("b").textContent = ANIMALS[kind].name;
+    photo.querySelector("span").textContent = `${n} of ${KINDS.length} animals`;
+    photo.style.setProperty("--list", `${$("goals").offsetHeight}px`);
+    void photo.offsetWidth;
+    photo.hidden = false;
+    photoEnds = [setTimeout(() => photo.classList.add("gone"), 6500), setTimeout(() => (photo.hidden = true), 7000)];
+  };
 
   // Fingers.
   $("t-menu").addEventListener("click", pause);

@@ -16,6 +16,7 @@ export function go(seconds, dt = 1 / 30, each) {
   const n = Math.max(1, Math.round(seconds / dt));
   for (let i = 0; i < n; i++) {
     g.step(dt);
+    if (g.flash) g.develop();
     if (each?.()) break;
   }
   show();
@@ -121,11 +122,17 @@ export function swim(x, y, z, { near = 3, most = 120, dodge = true } = {}) {
 /** Holds still beside a find until it is in the basket. */
 export function take(i) {
   const target = g.targets[i];
-  const { x, y, z } = target.find.home;
   const { nx, nz } = { nx: Math.sin(target.find.turn ?? 0), nz: Math.cos(target.find.turn ?? 0) };
   let trip;
   // Comes back when it drifted past, like a person would.
   for (let i = 0; i < 4 && target.state === "waiting" && g.mode === "dive"; i++) {
+    // A crab has it in its trolley: a sonar from close by, and it lets go.
+    if (target.carried) {
+      swim(target.find.home.x, target.find.home.y + 6, target.find.home.z, { near: 14 });
+      g.ping();
+      go(2.5);
+    }
+    const { x, y, z } = target.find.home;
     trip = swim(x + nx * 2, y + 1.9, z + nz * 2, { near: i ? 1.6 : 3 });
     go(6, 1 / 30, () => target.state !== "waiting" || g.mode !== "dive");
   }
