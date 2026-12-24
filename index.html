@@ -45,7 +45,7 @@
 
 <section id="ready" hidden>
   <p class="lead" id="depth-line"></p>
-  <div class="row"><button id="dive" class="enamel" type="button">Dive</button><button id="again" class="plain" type="button">Watch the evening the sea came</button><button id="invite" class="plain" type="button">Invite a friend</button><button id="over" class="plain" type="button" hidden>Start over</button><button id="elsewhere" class="plain" type="button">Somewhere else</button></div>
+  <div class="row"><button id="dive" class="enamel" type="button">Dive</button><button id="again" class="plain" type="button">Watch the evening the sea came</button><button id="keep" class="plain" type="button" hidden>Save it as a video</button><button id="invite" class="plain" type="button">Invite a friend</button><button id="over" class="plain" type="button" hidden>Start over</button><button id="elsewhere" class="plain" type="button">Somewhere else</button></div>
 </section>
 
 <section id="film" hidden tabindex="-1" aria-label="The evening the sea came">
@@ -105,6 +105,22 @@
     <p id="letter-name" dir="auto"></p>
   </div>
   <div class="row"><button id="letter-on" class="enamel" type="button">Keep diving</button><button id="answer" class="plain" type="button">Answer from your own street</button></div>
+</dialog>
+
+<dialog id="video" aria-labelledby="video-title" data-step="shape" data-shape="wide">
+  <div class="side">
+    <h2 id="video-title">Save the film as a video</h2>
+    <p id="video-how"></p>
+    <fieldset id="shape">
+      <legend>Which shape?</legend>
+      <label class="tall"><input type="radio" name="shape" value="tall"><i></i>Tall, for phones</label>
+      <label class="wide"><input type="radio" name="shape" value="wide"><i></i>Wide, for screens</label>
+    </fieldset>
+    <progress id="video-part" max="1" value="0" aria-label="How much is filmed"></progress>
+    <p id="video-note" role="status"></p>
+    <div class="row"><button id="video-make" class="enamel" type="button">Make the video</button><button id="video-send" class="enamel" type="button">Send the video</button><a id="video-save" class="enamel">Save the video</a><button id="video-other" class="plain" type="button">Another shape</button><button id="video-off" class="plain" type="button">Close</button></div>
+  </div>
+  <div id="reel"><canvas></canvas><video controls playsinline loop></video></div>
 </dialog>
 
 <footer id="credits">

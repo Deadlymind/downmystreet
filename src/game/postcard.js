@@ -1,4 +1,7 @@
-// Turns what is on screen into a postcard.
+/** What a file from this street is called. */
+export const fileName = (street, ending) => `down-my-street-${street.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "postcard"}.${ending}`;
+
+/** Turns what is on screen into a postcard. */
 export async function postcard(canvas, { street, town, line }) {
   const w = 1800;
   const h = 1200;
@@ -52,7 +55,7 @@ export async function postcard(canvas, { street, town, line }) {
   const blob = await new Promise((done) => card.toBlob(done, "image/jpeg", 0.92));
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `down-my-street-${street.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "postcard"}.jpg`;
+  link.download = fileName(street, "jpg");
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 20000);
   return card;

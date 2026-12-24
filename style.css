@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--sea);color:var(--cream);font:400 17px/1.5 var(--text);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
-#sea{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+#sea{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:block;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
 body[data-mode="dive"] #sea{cursor:crosshair}
 h1,h2,p,ul,ol,dl,dd{margin:0;padding:0}
 ul,ol{list-style:none}
@@ -159,6 +159,45 @@ body:is([data-mode="surface"],[data-mode="end"]):not(.touch) #radio{left:calc(ma
 @keyframes unroll{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0 -60px -60px -60px)}}
 #letter-text,#letter-name{font:500 22px/var(--line) var(--text);background:linear-gradient(transparent calc(100% - 1px),#123a9a3d 0) 0 0/100% var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
 #letter-name{text-align:end;font-weight:700}
+/* The evening as a video: first the shape, then the film while it is made, then the finished one. */
+#video{border:0;border-radius:12px;background:#071c27;color:var(--cream);padding:26px 30px 28px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#video::backdrop{background:#020b10b8}
+#video[open],#video .side{display:grid;gap:16px}
+#video .side{align-content:center;min-width:0}
+#video h2{font:700 46px/1 var(--sign);color:#fff;text-wrap:balance}
+#video a.enamel{text-decoration:none}
+#video a.plain{color:inherit}
+#video-note{font-weight:600;color:var(--lamp);font-variant-numeric:tabular-nums}
+#video-note:empty{display:none}
+#reel{order:-1;aspect-ratio:16/9;width:100%;background:#04141b;border-radius:4px;overflow:hidden}
+#reel>*{display:block;width:100%;height:100%}
+#video[data-shape="tall"] #reel{aspect-ratio:9/16;width:auto;height:min(54dvh,520px);justify-self:center}
+#video[data-step="shape"] :is(#reel,progress,#video-send,#video-save,#video-other),#video[data-step="filming"] :is(#video-how,#shape,#video-make,#video-send,#video-save,#video-other,video),#video[data-step="done"] :is(#video-how,#shape,#video-make,progress,canvas){display:none}
+#shape{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,172px));gap:0 12px}
+#shape legend{padding:0;margin-bottom:8px;font-weight:600}
+#shape label{position:relative;display:grid;grid-template-rows:86px auto;place-items:center;gap:8px;margin:0;padding:14px 6px 10px;text-align:center;line-height:1.25;border-radius:9px;font-weight:400;cursor:pointer}
+#shape input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+/* A small picture of the film: a sign in the evening above the sea. */
+#shape i{position:relative;width:86px;height:48px;border-radius:4px;background:linear-gradient(#4b3a56 58%,#0b2230 0);box-shadow:0 0 0 3px #d9cdb6}
+#shape .tall i{width:48px;height:86px}
+#shape i::after{content:"";position:absolute;left:7px;top:8px;width:23px;height:9px;border-radius:2px;background:var(--enamel);box-shadow:0 0 0 1.5px var(--white)}
+#shape label:has(:checked){background:#0f3040;font-weight:600}
+#shape label:has(:checked) i{box-shadow:0 0 0 4px var(--lamp)}
+#shape label:has(:focus-visible){outline:3px solid var(--lamp);outline-offset:2px}
+#video progress{appearance:none;width:100%;height:12px;border:0;border-radius:6px;background:#04141b;overflow:hidden}
+#video progress::-webkit-progress-bar{background:#04141b}
+#video progress::-webkit-progress-value{background:var(--lamp)}
+#video progress::-moz-progress-bar{background:var(--lamp)}
+@media (min-width:641px),(max-height:480px){
+  #video[data-shape="tall"]:not([data-step="shape"]){grid-template-columns:auto minmax(0,1fr);column-gap:28px}
+}
+@media (max-height:480px){
+  #video{padding:16px 20px;width:min(760px,calc(100vw - 24px))}
+  #video[data-shape="tall"] #reel{height:calc(100dvh - 60px)}
+  #video[data-shape="wide"]:not([data-step="shape"]){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:24px;align-items:center}
+  #shape label{grid-template-rows:64px auto;padding:10px 8px 8px}
+  #shape i,#shape .tall i{zoom:.72}
+}
 #credits{position:fixed;left:var(--edge);right:var(--edge);bottom:max(10px,env(safe-area-inset-bottom));font-size:14px;line-height:1.4;color:#d9cdb6}
 #credits a{color:inherit;text-underline-offset:3px}
 body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="sink"] #credits,body[data-mode="surface"] #credits,body[data-mode="winch"] #credits{display:none}
@@ -191,8 +230,9 @@ body[data-mode="film"] #credits,body[data-mode="dive"] #credits,body[data-mode="
   .plate input,.plate button{font-size:22px}
   .plate button{padding:0 16px}
   #start,#ready,#invited{gap:12px;bottom:calc(var(--foot) + 62px)}
-  #invited h2,#write h2{font-size:38px}
-  #write{padding:20px 18px 22px}
+  #invited h2,#write h2,#video h2{font-size:38px}
+  #write,#video{padding:20px 18px 22px}
+  #ready .row{gap:4px 20px}
   .paper{--line:31px;padding:16px 18px}
   .paper textarea,.paper input{font-size:18px}
   #letter .paper{padding:20px 22px 24px}

@@ -359,6 +359,20 @@ export class Game {
     return best && best.long > 120 ? best : null;
   }
 
+  /** Hands the evening the sea came to somebody who films it. The answer puts everything back as it was. */
+  shoot(size, onFilm) {
+    const before = { sound: this.sound, onFilm: this.onFilm, onMode: this.onMode, frozen: this.frozen, frame: null };
+    Object.assign(this, { onFilm, onMode: null, frozen: true, frame: size });
+    this.camera.aspect = size[0] / size[1];
+    this.watch();
+    // It begins with a picture and not with the dark: the first one is what a messenger shows.
+    this.fade = 1;
+    return () => {
+      if (this.film) this.cut();
+      Object.assign(this, before);
+    };
+  }
+
   /** Shows how the sea came to this street. */
   watch() {
     if (!this.town || this.mode !== "title") return;
@@ -1023,8 +1037,7 @@ export class Game {
 
   draw(dt) {
     const { camera, pipe, renderer, view, signs } = this;
-    const w = Math.max(2, Math.round(innerWidth * this.scale));
-    const h = Math.max(2, Math.round(innerHeight * this.scale));
+    const [w, h] = this.frame ?? [innerWidth, innerHeight].map((v) => Math.max(2, Math.round(v * this.scale)));
     if (this.canvas.width !== w || this.canvas.height !== h) renderer.setSize(w, h, false);
     pipe.setSize(w, h);
     camera.aspect = w / h;

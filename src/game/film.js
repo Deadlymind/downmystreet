@@ -280,7 +280,7 @@ export class Film {
 
     // What is heard and read.
     const near = clamp(1 - ahead / this.start, 0, 1);
-    this.sound = { rumble: t < COME ? 0 : (0.25 + 0.75 * near) * (1 - between(t, sunk + 1, open)), rush: t < COME ? 0 : near ** 2.2 * (1 - 0.55 * between(t, HIT + 1, sunk)) * (1 - between(t, sunk, open)) };
+    this.sound = { rumble: t < COME ? 0 : (0.25 + 0.75 * near) * (1 - between(t, sunk + 1, open)), rush: t < COME ? 0 : near ** 2.2 * (1 - 0.55 * between(t, HIT + 1, sunk)) * (1 - between(t, sunk, open)), sea: mix(0.05, 0.15, between(t, sunk, open)) };
     this.once(0.6, () => game.onFilm?.({ sign: game.name, line: "The evening the sea came." }));
     this.once(4.4, () => game.onFilm?.({ line: "Everyone was on the boats by then. They had left the lights on." }));
     this.once(HIT, () => {

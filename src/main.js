@@ -3,7 +3,9 @@ import { EXAMPLES, search } from "./map/search.js";
 import { SEA } from "./render/water.js";
 import { Game, NAME } from "./game/game.js";
 import { pack, unpack } from "./game/letter.js";
+import { fileName } from "./game/postcard.js";
 import { forget, kept } from "./game/save.js";
+import { canFilm, makeVideo } from "./game/video.js";
 import { count } from "./game/words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -249,11 +251,93 @@ async function begin() {
   };
   $("skip").addEventListener("click", () => game.cut());
   addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || game.mode !== "film") return;
+    if (event.key !== "Escape" || game.mode !== "film" || $("video").open) return;
     event.preventDefault();
     game.cut();
   });
   $("again").addEventListener("click", () => game.watch());
+
+  // The same evening as a video, to keep or to send.
+  const video = $("video");
+  const [stage, screen] = $("reel").children;
+  const shapes = [...video.querySelectorAll("[name=shape]")];
+  let filming = null;
+  let file = null;
+  const step = (name, note = "") => {
+    video.dataset.step = name;
+    $("video-title").textContent = { shape: "Save the film as a video", filming: "The camera is running", done: "Your video is ready" }[name];
+    $("video-note").textContent = note;
+    $("video-off").textContent = name === "filming" ? "Stop" : "Close";
+  };
+  const drop = () => {
+    filming?.abort();
+    filming = file = null;
+    screen.pause();
+    if (screen.src) URL.revokeObjectURL(screen.src);
+    screen.removeAttribute("src");
+    screen.load();
+  };
+  $("keep").hidden = !canFilm();
+  $("keep").addEventListener("click", () => {
+    $("video-how").textContent = `The wave in ${game.name}, half a minute with sound. It is made on this device and stays here until you send it.`;
+    const shape = innerWidth < innerHeight ? "tall" : "wide";
+    for (const one of shapes) one.checked = one.value === shape;
+    step("shape");
+    video.showModal();
+    $("video-make").focus({ preventScroll: true });
+  });
+  $("video-make").addEventListener("click", async () => {
+    const shape = shapes.find((one) => one.checked).value;
+    const mine = (filming = new AbortController());
+    video.dataset.shape = shape;
+    $("video-part").value = 0;
+    step("filming", "Setting up the camera.");
+    $("video-off").focus({ preventScroll: true });
+    // The window shows itself first; then the work starts.
+    await new Promise((go) => setTimeout(go, 60));
+    try {
+      const { blob, seconds, ending } = await makeVideo(game, {
+        stage,
+        tall: shape === "tall",
+        signal: mine.signal,
+        onPart: (part, length, live) => {
+          $("video-part").value = part;
+          const note = `${Math.floor(part * length)} of ${length} seconds are filmed.${live ? " Keep this page in front until it is done." : ""}`;
+          if ($("video-note").textContent !== note) $("video-note").textContent = note;
+        },
+      });
+      if (filming !== mine) return;
+      filming = null;
+      file = new File([blob], fileName(game.name, ending), { type: blob.type });
+      screen.src = $("video-save").href = URL.createObjectURL(blob);
+      $("video-save").download = file.name;
+      const send = game.touch && !!navigator.canShare?.({ files: [file] });
+      $("video-send").hidden = !send;
+      $("video-save").className = send ? "plain" : "enamel";
+      step("done", `${seconds} seconds, ${Math.max(1, Math.round(blob.size / 1e6))} MB.`);
+      game.sound.tink();
+      (send ? $("video-send") : $("video-save")).focus({ preventScroll: true });
+    } catch (error) {
+      if (filming !== mine) return;
+      filming = null;
+      console.warn(error);
+      step("shape", "The video did not work out in this browser. Try it in a new version of Chrome, Edge or Safari.");
+    }
+  });
+  $("video-send").addEventListener("click", async () => {
+    try {
+      await navigator.share({ files: [file], title: "Down My Street" });
+    } catch (error) {
+      if (error?.name !== "AbortError") $("video-note").textContent = "It could not be sent from here. Save it, then send it from your gallery.";
+    }
+  });
+  $("video-other").addEventListener("click", () => {
+    drop();
+    step("shape");
+    $("video-make").focus({ preventScroll: true });
+  });
+  $("video-off").addEventListener("click", () => video.close());
+  video.addEventListener("close", drop);
 
   game.onMode = (mode) => {
     body.dataset.mode = mode;

@@ -5,16 +5,22 @@ export class Sound {
     this.ctx = null;
     this.under = 1;
     this.layers = 0;
+    // For a video the sound does not wait for the time to pass: then this is the second of the film it belongs to.
+    this.clock = null;
   }
 
-  start() {
+  get now() {
+    return this.clock ?? this.ctx.currentTime;
+  }
+
+  start(given) {
     if (this.ctx) {
       if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
       return;
     }
     const Context = window.AudioContext ?? window.webkitAudioContext;
-    if (!Context) return;
-    const ctx = (this.ctx = new Context());
+    if (!given && !Context) return;
+    const ctx = (this.ctx = given ?? new Context());
     this.master = ctx.createGain();
     this.master.gain.value = this.on ? 0.8 : 0;
     const press = ctx.createDynamicsCompressor();
@@ -33,6 +39,7 @@ export class Sound {
       return size < 0.6 ? v : Math.sign(v) * (0.6 + 0.36 * Math.tanh((size - 0.6) / 0.36));
     });
     this.master.connect(press).connect(half).connect(edge).connect(ctx.destination);
+    this.last = edge;
     // A big dark hall for everything under water.
     const long = ctx.sampleRate * 3.6;
     const hall = ctx.createBuffer(2, long, ctx.sampleRate);
@@ -170,7 +177,7 @@ export class Sound {
   tone(f, { at = 0, long = 0.6, loud = 0.2, type = "sine", to = f, attack = 0.006, wet = 0.4, low = 0 } = {}) {
     if (!this.ctx) return;
     const { ctx } = this;
-    const t = ctx.currentTime + at;
+    const t = this.now + at;
     const tone = ctx.createOscillator();
     tone.type = type;
     tone.frequency.setValueAtTime(f, t);
@@ -196,7 +203,7 @@ export class Sound {
   burst({ at = 0, long = 0.5, loud = 0.3, from = 800, to = 200, type = "lowpass", wet = 0.3, q = 0.8 } = {}) {
     if (!this.ctx) return;
     const { ctx } = this;
-    const t = ctx.currentTime + at;
+    const t = this.now + at;
     const source = ctx.createBufferSource();
     source.buffer = this.noise;
     const f = this.filter(type, from, q);
@@ -300,7 +307,7 @@ export class Sound {
         const f = 196 * (1 + (Math.random() - 0.45) * 0.28) * (/[?]$/.test(word) ? 1.25 : /[.]$/.test(word) ? 0.86 : 1);
         const tone = ctx.createOscillator();
         tone.type = "sawtooth";
-        const at = ctx.currentTime + t;
+        const at = this.now + t;
         tone.frequency.setValueAtTime(f, at);
         tone.frequency.linearRampToValueAtTime(f * (0.9 + Math.random() * 0.2), at + long);
         const mouth = this.filter("bandpass", 480 + Math.random() * 900, 4.5);
@@ -324,11 +331,10 @@ export class Sound {
   /** Keeps the beds, the engine and the music going. */
   update({ under, thrust, beast, playing, layers, film }) {
     if (!this.ctx) return;
-    const { ctx } = this;
-    const t = ctx.currentTime;
+    const t = this.now;
     const soft = (param, value, time = 0.25) => param.setTargetAtTime(value, t, time);
     soft(this.deepBed.gain, under ? 0.11 : 0, 0.4);
-    soft(this.seaBed.gain, under ? 0 : film ? 0.05 : 0.15, 0.4);
+    soft(this.seaBed.gain, under ? 0 : film?.sea ?? 0.15, 0.4);
     soft(this.engine.gain, playing ? 0.028 + thrust * 0.075 : 0, 0.2);
     soft(this.engineLow.frequency, 130 + thrust * 260, 0.2);
     soft(this.whirr.gain, playing ? thrust * 0.085 : 0, 0.2);
