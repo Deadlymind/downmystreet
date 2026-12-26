@@ -243,7 +243,7 @@ export class Signs {
     // House numbers.
     const numbers = new Map();
     for (const plate of town.plates) {
-      const text = plate.text.slice(0, 6);
+      const { text } = plate;
       let one = numbers.get(text);
       if (!one) {
         const h = 46;
@@ -255,8 +255,12 @@ export class Signs {
         one = { uv: atlas.uv(at), ratio: w / h };
         numbers.set(text, one);
       }
-      const high = plate.home ? 0.5 : 0.36;
-      boards.add(plate.x + plate.nx * 0.05, plate.y + Math.max(0, groundAt(plate.x, plate.z)) * 0.6, plate.z + plate.nz * 0.05, plate.nx, plate.nz, one.ratio * high, high, 0.05, one.uv, hash(plate.x * 0.7 + plate.z), 2);
+      // Your own number begins a little to the right of the middle of your door. The others hang where the map has them, above the sand.
+      const mine = plate.from !== undefined;
+      const high = mine ? Math.min(0.42, 0.9 / one.ratio) : 0.36;
+      const off = mine ? plate.from + (one.ratio * high) / 2 : 0;
+      const [x, z] = [plate.x + plate.nz * off, plate.z - plate.nx * off];
+      boards.add(x + plate.nx * 0.05, plate.y + (mine ? 0 : Math.max(0, groundAt(x, z)) * 0.6), z + plate.nz * 0.05, plate.nx, plate.nz, one.ratio * high, high, 0.05, one.uv, hash(x * 0.7 + z), 2);
     }
 
     const texture = new THREE.CanvasTexture(atlas.canvas);

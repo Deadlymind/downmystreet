@@ -67,6 +67,13 @@ const shorter = (name) => {
 };
 const nameOf = (props) => String(props.name ?? props["name:latin"] ?? props.name_en ?? "").trim();
 
+/** What goes on a number plate. Of a list, or of more than fits, only the first number: "1055-1057" hangs there as "1055". */
+const plateText = (text) => {
+  const whole = String(text ?? "").split(/[;,]/)[0].trim();
+  const short = whole.length > 7 ? whole.split(/[-–/ ]/)[0] : whole;
+  return short.length < 8 && /\p{N}/u.test(short) ? short : "";
+};
+
 /** Rough guess of the storeys where the map does not know the height. */
 function guessHeight(area, density, roll) {
   if (area < 28) return 2.5 + roll * 0.5;
@@ -102,7 +109,7 @@ function roomFor(dens) {
   return list;
 }
 
-export function buildTown(tiles, { lat, lon }) {
+export function buildTown(tiles, { lat, lon, number }) {
   const [ox, oy] = toWorld(lat, lon);
   const scale = metresAt(lat);
   const n = 2 ** ZOOM;
@@ -244,11 +251,14 @@ export function buildTown(tiles, { lat, lon }) {
     const plates = layers.housenumber;
     if (plates) {
       const { make } = edge(plates.extent);
-      for (const { props, parts } of plates.features)
+      for (const { props, parts } of plates.features) {
+        const text = plateText(props.housenumber);
+        if (!text) continue;
         for (const part of parts) {
           const [x, z] = make(part);
-          if (Math.hypot(x, z) < 260 && props.housenumber) numbers.push({ x, z, text: String(props.housenumber).slice(0, 5) });
+          if (Math.hypot(x, z) < 260) numbers.push({ x, z, text });
         }
+      }
     }
     const settled = layers.place;
     if (settled) {
@@ -450,17 +460,6 @@ export function buildTown(tiles, { lat, lon }) {
     taken.add(sign, wall.x, wall.z, wall.x, wall.z);
   }
 
-  const plates = [];
-  const plateSeen = new Set();
-  for (const one of numbers.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))) {
-    if (plates.length >= 240) break;
-    const key = `${one.text}|${Math.round(one.x / 4)}|${Math.round(one.z / 4)}`;
-    if (plateSeen.has(key)) continue;
-    plateSeen.add(key);
-    const wall = wallNear(one.x, one.z, 14, 1.6);
-    if (wall) plates.push({ text: one.text, x: wall.x, z: wall.z, nx: wall.nx, nz: wall.nz, y: 2.15, home: wall.house === home });
-  }
-
   const corners = [];
   const cornerSeen = new Map();
   for (const street of named) {
@@ -597,6 +596,26 @@ export function buildTown(tiles, { lat, lon }) {
   // Where the front door is, if there is one.
   gate.front = gate.roof || home.holy ? null : frontOf(home, gate);
   const doorstep = gate.front ?? { x: gate.wx, z: gate.wz };
+
+  let plates = [];
+  for (const one of numbers.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))) {
+    if (plates.length >= 240) break;
+    const wall = wallNear(one.x, one.z, 14, 1.6);
+    if (!wall) continue;
+    // Two numbers on one another can't be read. The one closer to your door stays.
+    if (plates.some((old) => Math.hypot(old.x - wall.x, old.z - wall.z) < (old.text === one.text ? 5 : 1.1))) continue;
+    plates.push({ text: one.text, x: wall.x, z: wall.z, nx: wall.nx, nz: wall.nz, y: 2.15, home: wall.house === home });
+  }
+  // Your own number hangs at your own front door: the one from the address, or else the one the map has for this house.
+  const own = plateText(number) || plates.find((one) => one.home)?.text;
+  if (gate.front && own) {
+    const { x, z } = gate.front;
+    const lamp = Math.min(2.12, home.floor * 0.8) + 0.34;
+    // Beside the lamp, or beside the door itself where the roof is low or the sign of a shop hangs.
+    const free = home.eaves > lamp + 0.4 && !signs.some((one) => Math.hypot(one.x - x, one.z - z) < one.wide / 2 + 1.1 && one.y - lamp < 0.8);
+    plates = plates.filter((one) => !(one.home && one.text === own) && Math.hypot(one.x - x, one.z - z) > 2.2);
+    plates.unshift({ text: own, x, z, nx: gate.nx, nz: gate.nz, y: free ? lamp : 1.7, from: free ? 0.17 : 0.66 });
+  }
   for (const name of ["cars", "bikes", "bins"]) things[name] = things[name].filter((one) => Math.hypot(one.x - gate.x, one.z - gate.z) > 5);
 
   for (const list of [things.lamps, things.cars]) list.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));

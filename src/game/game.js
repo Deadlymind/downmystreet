@@ -174,7 +174,7 @@ export class Game {
         event.preventDefault?.();
         if (id === this.job) fail(new Error(event.message || "worker"));
       };
-      worker.postMessage({ id, place: { lat: place.lat, lon: place.lon }, ready: this.wild.ready });
+      worker.postMessage({ id, place: { lat: place.lat, lon: place.lon, number: place.number ?? "" }, ready: this.wild.ready });
     });
   }
 
@@ -428,7 +428,7 @@ export class Game {
   save(bring = []) {
     const { place, town, guest, met, taught, dives, been } = this;
     const home = this.targets.filter((one) => one.state === "home" || bring.includes(one)).map(keyOf);
-    if (home.length) keep({ id: idOf(place), lat: place.lat, lon: place.lon, title: place.title, sign: place.sign ?? "", detail: place.detail ?? "", town: place.town || town.town, name: this.name, home, of: this.targets.length, guest, met, taught, dives, been, drawing: this.drawing === "home" });
+    if (home.length) keep({ id: idOf(place), lat: place.lat, lon: place.lon, number: place.number ?? "", title: place.title, sign: place.sign ?? "", detail: place.detail ?? "", town: place.town || town.town, name: this.name, home, of: this.targets.length, guest, met, taught, dives, been, drawing: this.drawing === "home" });
   }
 
   /** The bottle with a letter, if there is one, and everything people on the rafts ask for. */

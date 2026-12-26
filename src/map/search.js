@@ -25,7 +25,7 @@ export async function search(text) {
       const road = a.road || a.pedestrian || a.square || a.footway ? pair.filter(Boolean).join(" ") : "";
       const town = a.city ?? a.town ?? a.village ?? a.municipality ?? a.hamlet ?? a.county ?? "";
       const title = road && !["city", "town", "village", "administrative"].includes(one.type) ? (one.name && one.name !== a.road && !/^\d/.test(one.name) ? one.name : road) : one.name || road || town;
-      return { lat: +one.lat, lon: +one.lon, title, sign: a.road ?? a.pedestrian ?? a.square ?? title, detail: [road !== title ? road : "", town !== title ? town : "", a.state !== town ? a.state : "", a.country].filter(Boolean).join(", "), town };
+      return { lat: +one.lat, lon: +one.lon, number: String(a.house_number ?? ""), title, sign: a.road ?? a.pedestrian ?? a.square ?? title, detail: [road !== title ? road : "", town !== title ? town : "", a.state !== town ? a.state : "", a.country].filter(Boolean).join(", "), town };
     })
     .filter((one) => {
       const same = `${one.title}|${one.detail}`;
