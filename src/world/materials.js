@@ -1,8 +1,12 @@
 // What houses, streets, sand and loose things are made of.
 import * as THREE from "../../vendor/three.module.min.js";
+import { fleshFragment } from "../real/flesh.js";
+import { solidFragment as realSolid } from "../real/solids.js";
+import { leafFragment, leafShadow, twigs } from "../real/twigs.js";
 import { floodGlsl, uniformsWith, waterGlsl } from "../render/water.js";
+import { movesGlsl, wayOf } from "./moves.js";
 
-const houseVertex = /* glsl */ `
+export const houseVertex = /* glsl */ `
 attribute vec4 aNormal, aInfo, aMore;
 centroid varying vec3 vPos, vNor; centroid varying vec2 vUv; flat varying vec4 vInfo, vMore;
 void main(){
@@ -15,7 +19,7 @@ void main(){
 }`;
 
 /** Which parts of a house the sea has taken. Shared by the picture and the shadow. */
-const goneGlsl = /* glsl */ `
+export const goneGlsl = /* glsl */ `
 centroid varying vec3 vPos, vNor; centroid varying vec2 vUv; flat varying vec4 vInfo, vMore;
 float houseSeed(){ return floor(vInfo.x)/1024.; }
 float ragged(float x,float s){ float a=noise4(vec2(x*2.1+s*631.,s*97.)).r*4.6, b=noise4(vec2(x*9.+s*211.,3.7+s*41.)).g*1.5; return floor((a+b-3.3)*3.4)/3.4; }
@@ -43,10 +47,9 @@ bool gone(out bool wood){
   return false;
 }`;
 
-const houseFragment = /* glsl */ `
-${waterGlsl}
-${goneGlsl}
-const float BRICK=1., PLASTER=0.;
+/** Rooms behind windows, colours of walls, church glass. */
+export const houseHelpers = /* glsl */ `
+const float BRICKS=1., PLASTERED=0.;
 
 vec3 paper(float s,vec2 p){
   float k=floor(s*7.);
@@ -133,10 +136,10 @@ vec3 home(vec3 T,vec3 N,vec2 q,vec2 win,float mid,vec2 size,float s,float on,flo
 #endif
 
 vec3 wallColor(float s,out float kind){
-  float k=floor(fract(s*17.3)*9.); kind=PLASTER;
+  float k=floor(fract(s*17.3)*9.); kind=PLASTERED;
   if(k<1.) return vec3(.70,.65,.53);
   if(k<2.) return vec3(.70,.49,.24);
-  if(k<4.){ kind=BRICK; return fract(s*5.1)<.6?vec3(.48,.19,.12):vec3(.54,.38,.24); }
+  if(k<4.){ kind=BRICKS; return fract(s*5.1)<.6?vec3(.48,.19,.12):vec3(.54,.38,.24); }
   if(k<5.) return vec3(.46,.46,.43);
   if(k<6.) return vec3(.67,.37,.31);
   if(k<7.) return vec3(.36,.49,.55);
@@ -159,7 +162,12 @@ vec3 stained(vec2 p,float s,float lod,inout vec3 n,out float amount){
   n=normalize(n+vec3(h-.5,fract(h*7.)-.5,fract(h*13.)-.5)*.13);
   return mix(glass,vec3(.002,.006,.007),hole);
 }
-bool hand(vec2 p,float a,float reach,float w){ vec2 u=vec2(sin(a),cos(a)); float k=dot(p,u); return k>-.15&&k<reach&&abs(p.x*u.y-p.y*u.x)<w*(1.-.6*max(k,0.)/reach); }
+bool hand(vec2 p,float a,float reach,float w){ vec2 u=vec2(sin(a),cos(a)); float k=dot(p,u); return k>-.15&&k<reach&&abs(p.x*u.y-p.y*u.x)<w*(1.-.6*max(k,0.)/reach); }`;
+
+const houseFragment = /* glsl */ `
+${waterGlsl}
+${goneGlsl}
+${houseHelpers}
 
 void main(){
   bool wood; if(gone(wood)) discard;
@@ -189,7 +197,7 @@ void main(){
     float flags=vMore.w; bool shaft=flags>127.; flags=mod(flags,128.); bool tower=flags>63.; flags=mod(flags,64.); bool holy=flags>31.; flags=mod(flags,32.); bool gable=flags>15., shop=mod(flags,2.)>.5, front=mod(flags,8.)>3.5;
     float tall=holy?0.:smoothstep(26.,40.,high);
     if(holy){ // Dressed stone, white plaster or brick.
-      float k=fract(s*17.3); kind=k<.62?2.:k<.86?PLASTER:BRICK; albedo=k<.40?vec3(.60,.55,.43):k<.62?vec3(.54,.41,.29):k<.86?vec3(.74,.71,.62):vec3(.50,.21,.13);
+      float k=fract(s*17.3); kind=k<.62?2.:k<.86?PLASTERED:BRICKS; albedo=k<.40?vec3(.60,.55,.43):k<.62?vec3(.54,.41,.29):k<.86?vec3(.74,.71,.62):vec3(.50,.21,.13);
       if(kind>1.5&&!back){ vec2 b=vec2(vUv.x/.78,vUv.y/.37); b.x+=.5*mod(floor(b.y),2.); vec2 f=fract(b); float fade=smoothstep(mix(.13,.24,uUnder),mix(.04,.06,uUnder),lod); float joint=max(smoothstep(.045,.015,f.x),smoothstep(.09,.03,f.y)); albedo*=mix(1.,.76+.42*hash2(floor(b)+s*9.),fade); albedo*=1.-joint*.5*fade; n=normalize(n+vec3(0.,joint*.3*fade,0.)); }
     }
     if(kind>.5&&kind<1.5&&!back){
@@ -535,53 +543,55 @@ void main(){
   });
 }
 
-/** For everything built from simple shapes: colour and surface are stored in the corners. */
+/**
+ * For everything built from simple shapes: colour and surface are stored in the corners. All of them share one shader.
+ * uSort says: drawn many times or once, how it moves, whether it fades between the player and the boat, whether it stands on the ground.
+ */
 const solidVertex = /* glsl */ `
-attribute vec3 aColor; attribute vec4 aMat;
-#ifdef MANY
-attribute vec4 iPlace, iShape;
-#endif
-uniform float uTime, uAge, uSea; uniform vec3 uSubPos; uniform vec4 uFlood; uniform sampler2D uNoise;
+attribute vec3 aColor; attribute vec4 aMat, iPlace, iShape;
+uniform float uTime, uAge, uSea; uniform vec3 uSubPos; uniform vec4 uFlood; uniform ivec4 uSort; uniform sampler2D uNoise;
 varying vec3 vPos, vNor, vColor, vLocal; varying vec4 vMat; varying float vSeed;
-#ifdef GROUND
-${floodGlsl}
+#ifdef REAL
+// The place on the thing itself, in metres, for the photos.
+varying vec3 vReal, vRealN; flat varying float vTurn;
 #endif
-#ifdef MOVE
-MOVE_CODE
+#ifdef LEAVES
+attribute vec3 aLeaf; varying vec3 vLeaf;
 #endif
+#ifdef FLESH
+attribute vec3 aSkin; varying vec3 vSkin; flat varying float vShoal;
+#endif
+${movesGlsl}
 void main(){
-  vec3 p=position, n=normal; vColor=aColor; vMat=aMat; vSeed=0.; vLocal=position;
-#ifdef MANY
-  p*=iShape.xyz; n=normalize(n/iShape.xyz); vSeed=iShape.w;
-  #ifdef MOVE
-  move(p,n,iPlace,iShape);
-  #endif
-  float c=cos(iPlace.w), s=sin(iPlace.w); mat2 r=mat2(c,-s,s,c);
-  p.xz=r*p.xz; n.xz=r*n.xz; p+=iPlace.xyz;
-#ifdef GROUND
-  // Before the sand came the streets were flat.
-  p.y+=(.09-iPlace.y)*(1.-smoothstep(.1,.9,uAge));
+  vec3 p=position, n=normal; vColor=aColor; vMat=aMat; vSeed=0.; vLocal=position; vec4 place=iPlace; bool many=uSort.x>0;
+  if(many){ p*=iShape.xyz; n=normalize(n/iShape.xyz); vSeed=iShape.w; }
+#ifdef REAL
+  vReal=p; vRealN=n;
+#endif
+#ifdef LEAVES
+  vLeaf=aLeaf;
+#endif
+#ifdef FLESH
+  vSkin=aSkin; vShoal=iPlace.w;
+#endif
+  if(many){
+    move(uSort.y,p,n,place,iShape);
+    float c=cos(place.w), s=sin(place.w); mat2 r=mat2(c,-s,s,c); p.xz=r*p.xz; n.xz=r*n.xz; p+=place.xyz;
+    // Before the sand came the streets were flat.
+    if(uSort.w>0) p.y+=(.09-iPlace.y)*(1.-smoothstep(.1,.9,uAge));
+  } else { p=(modelMatrix*vec4(p,1.)).xyz; n=normalize(mat3(modelMatrix)*n); }
+#ifdef REAL
+  vTurn=place.w;
 #endif
   vPos=p; vNor=n; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-#else
-  #ifdef MOVE
-  move(p,n,vec4(0.),vec4(1.));
-  #endif
-  vec4 w=modelMatrix*vec4(p,1.); vPos=w.xyz; vNor=normalize(mat3(modelMatrix)*n); gl_Position=projectionMatrix*viewMatrix*w;
-#endif
 }`;
 const solidFragment = /* glsl */ `
 ${waterGlsl}
-uniform float uGlow; uniform vec3 uTint;
+uniform float uGlow; uniform vec3 uTint; uniform ivec4 uSort;
 varying vec3 vPos, vNor, vColor, vLocal; varying vec4 vMat; varying float vSeed;
 void main(){
-#ifdef MANY
-  if(indoors(vPos)) discard;
-#endif
+  if(uSort.x>0&&indoors(vPos)) discard; if(uSort.z>0&&clearOf(vPos,.5,1.7)<hash2(floor(gl_FragCoord.xy))) discard;
   vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n;
-#ifdef FADE
-  if(clearOf(vPos,.5,1.7)<hash2(floor(gl_FragCoord.xy))) discard;
-#endif
 #ifdef LEAF
   // Leaves are cut out of small cards: the first and third number are the place on the card.
   if(vMat.y<-.5){ vec2 q=vMat.xz*3.; vec2 id=floor(q); q=fract(q)-.5; float a=hash2(id+floor(vLocal.xz*3.))*6.28, far=smoothstep(8.,60.,length(vPos-uCam)); q=mat2(cos(a),sin(a),-sin(a),cos(a))*q; if(q.x*q.x*mix(26.,7.,far)+q.y*q.y*mix(5.,3.4,far)>1.) discard; }
@@ -601,16 +611,19 @@ void main(){
   gl_FragColor=vec4(submerge(color,vPos),1.);
 }`;
 
-export function solidMaterial({ many = false, move = "", fade = false, side = THREE.FrontSide, ground = false, leaf = false } = {}) {
-  const defines = {};
-  if (ground) defines.GROUND = 1;
-  if (leaf) defines.LEAF = 1;
-  if (many) defines.MANY = 1;
-  if (fade) defines.FADE = 1;
-  if (move) defines.MOVE = 1;
-  const own = { uGlow: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) } };
-  const vertexShader = solidVertex.replace("MOVE_CODE", move);
+export function solidMaterial({ many = false, move = "", fade = false, side = THREE.FrontSide, ground = false, leaf = false, green = false, timber = false, car = false, flesh = false } = {}) {
+  const defines = leaf ? { LEAF: 1 } : {};
+  const own = { uGlow: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) }, uTimber: { value: +timber }, uCar: { value: +car }, uSort: { value: [+many, wayOf(move), +fade, +ground] } };
+  const vertexShader = solidVertex;
   const picture = new THREE.ShaderMaterial({ uniforms: uniformsWith(own), defines, vertexShader, fragmentShader: solidFragment, side });
   const shadow = new THREE.ShaderMaterial({ uniforms: uniformsWith(own), defines, vertexShader, fragmentShader: "void main(){ gl_FragColor=vec4(1.); }", side });
+  if (green) {
+    // Plants of that evening have a shape and a shadow of their own in the realistic look.
+    const make = (fragmentShader, more) => new THREE.ShaderMaterial({ uniforms: { ...picture.uniforms, ...twigs }, defines: { ...defines, LEAVES: 1, REAL: 1, FILM: 1 }, vertexShader, fragmentShader, side: THREE.DoubleSide, ...more });
+    picture.userData.real = () => make(leafFragment, { alphaToCoverage: true });
+    picture.userData.sort = () => ({});
+    picture.userData.sun = () => make(leafShadow);
+  } else if (flesh) picture.userData.real = () => new THREE.ShaderMaterial({ uniforms: picture.uniforms, defines: { REAL: 1, FLESH: 1 }, vertexShader, fragmentShader: fleshFragment, side });
+  else picture.userData.real = (made) => new THREE.ShaderMaterial({ uniforms: picture.uniforms, defines: { ...defines, ...made, REAL: 1 }, vertexShader, fragmentShader: realSolid, side });
   return { picture, shadow };
 }

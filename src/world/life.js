@@ -1,5 +1,6 @@
 // What drifts and swims: snow of the sea, shoals of fish, jellyfish.
 import * as THREE from "../../vendor/three.module.min.js";
+import { jellyMaterial } from "../real/jelly.js";
 import { uniformsWith, waterGlsl } from "../render/water.js";
 import { solidMaterial } from "./materials.js";
 import { fin, rings, Shape, through } from "./shapes.js";
@@ -91,21 +92,6 @@ export class Sparks {
   }
 }
 
-const swim = /* glsl */ `
-uniform vec4 uShoal[6]; uniform vec4 uHeading[6]; uniform vec4 uCoat[6];
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  int k=int(place.w+.5); vec4 home=uShoal[k]; float s=shape.w; vec3 r=place.xyz; float t=uTime*(.5+.35*fract(s*7.))+s*40.;
-  vec3 o=vec3(r.x+sin(t*.7+r.z)*.7,r.y*.55+sin(t*.9+r.x*2.)*.35,r.z+cos(t*.6+r.y)*.7)*home.w;
-  float a=uHeading[k].x+sin(t*.8+r.x*1.4)*.42; vec3 at=home.xyz+o;
-  vec3 d=at-uSubPos; float near=length(d); at+=d/max(near,.1)*smoothstep(6.,1.,near)*4.2;
-  // The tail beats, faster when something is near.
-  p.x+=sin(uTime*(9.+smoothstep(7.,2.,near)*14.)+s*30.+position.z*7.)*.09*(.35-position.z);
-  float c=cos(a), q=sin(a); mat2 m=mat2(c,-q,q,c); p.xz=m*p.xz; n.xz=m*n.xz; p+=at;
-  vColor=mix(aColor,aColor*vec3(.75,.95,1.25),fract(s*13.));
-  // Warm water has other fish than cold water.
-  vColor=mix(vColor,uCoat[k].rgb*(.22+1.1*aColor.g)*(.8+.4*fract(s*13.)),uCoat[k].a);
-}`;
-
 /** Whole shoals in one colour, from the equator to the ice: up to which latitude, and six coats with their strength. */
 const COATS = [
   [25, [[1, 0.72, 0.05, 1], [0.08, 0.3, 1, 1], [1, 0.34, 0.12, 1], [0.95, 0.9, 0.8, 0.7], [0.85, 0.2, 0.5, 0.9], [0.15, 0.85, 0.6, 0.9]]],
@@ -137,13 +123,12 @@ export class Shoals {
     g.setAttribute("iPlace", new THREE.InstancedBufferAttribute(place, 4));
     g.setAttribute("iShape", new THREE.InstancedBufferAttribute(shape, 4));
     g.instanceCount = count;
-    const { picture } = solidMaterial({ many: true, move: swim, side: THREE.DoubleSide });
-    // The shader places and turns each fish itself.
-    picture.vertexShader = picture.vertexShader.replace("float c=cos(iPlace.w), s=sin(iPlace.w); mat2 r=mat2(c,-s,s,c);", "").replace("p.xz=r*p.xz; n.xz=r*n.xz; p+=iPlace.xyz;", "");
+    const { picture } = solidMaterial({ many: true, move: "swim", side: THREE.DoubleSide, flesh: true });
     picture.uniforms.uShoal = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -99, 0, 2)) };
     picture.uniforms.uHeading = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
     picture.uniforms.uCoat = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
     this.mesh = new THREE.Mesh(g, picture);
+    this.mesh.userData.fish = true;
     this.mesh.frustumCulled = false;
     this.shoals = Array.from({ length: 6 }, (_, i) => ({ x: 0, y: -99, z: 0, a: i, size: 2.2 + i * 0.35, speed: 1.3 + (i % 3) * 0.5, turn: 0 }));
   }
@@ -233,9 +218,14 @@ export class Whale {
     const { picture, shadow } = solidMaterial({
       many: true,
       side: THREE.DoubleSide,
-      move: /* glsl */ `void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float k=max(0.,2.5-position.z)*.1; float t=uTime*.85+shape.w*6.; p.y+=sin(t-position.z*.22)*k*k*1.7*shape.y; if(abs(position.x)>1.75&&position.z>-1.) p.y+=sin(t*.7)*(abs(position.x)-1.75)*.34*shape.y; }`,
+      move: "whale",
+      flesh: true,
     });
     const base = s.geometry();
+    // Where around the body a point is. The fins have no such place.
+    const around = new Float32Array(base.attributes.position.count * 3);
+    for (let n = 0; n < i; n++) around.set([Math.cos(((n % sides) / sides) * Math.PI * 2), Math.sin(((n % sides) / sides) * Math.PI * 2), 1], n * 3);
+    base.setAttribute("aSkin", new THREE.BufferAttribute(around, 3));
     const g = new THREE.InstancedBufferGeometry();
     for (const [name, attribute] of Object.entries(base.attributes)) g.setAttribute(name, attribute);
     g.setIndex(base.index);
@@ -307,13 +297,7 @@ export class Jellies {
     const { picture } = solidMaterial({
       many: true,
       side: THREE.DoubleSide,
-      move: /* glsl */ `void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-        float t=uTime*(.9+fract(shape.w*7.)*.5)+shape.w*40.; float beat=sin(t); float y=position.y;
-        if(y>-.08){ p.xz*=1.+beat*.13*(1.-y*1.6); p.y*=1.-beat*.10; } else { p.x+=sin(t*.5+y*2.2)*.16*-y*shape.x; p.z+=cos(t*.43+y*1.9)*.16*-y*shape.x; p.xz*=1.+beat*.10*exp(y*1.5); }
-        p.y+=beat*.10+sin(uTime*.13+shape.w*30.)*1.1; p.x+=sin(uTime*.09+shape.w*50.)*1.5; float k=floor(shape.w*4.); vColor*=k<1.?vec3(1.5,.62,.50):k<2.?vec3(.55,1.05,1.35):k<3.?vec3(1.35,1.1,.8):vec3(1.2,.55,1.1);
-        // One that drifts into the lens shrinks away instead of filling the picture.
-        vec3 d=cameraPosition-place.xyz; d.y=max(0.,max(d.y-.5*shape.x,-d.y-2.5*shape.x)); p*=smoothstep(1.2+.5*shape.x,3.2+.9*shape.x,length(d));
-      }`,
+      move: "jelly",
     });
     const base = s.geometry();
     const g = new THREE.InstancedBufferGeometry();
@@ -329,7 +313,9 @@ export class Jellies {
     g.setAttribute("iShape", new THREE.InstancedBufferAttribute(shape, 4));
     g.instanceCount = count;
     this.count = count;
+    picture.userData.real = () => jellyMaterial(picture.uniforms);
     this.mesh = new THREE.Mesh(g, picture);
+    this.mesh.userData.jelly = true;
     this.mesh.frustumCulled = false;
   }
   /** Spreads them around the way down. */

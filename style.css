@@ -11,7 +11,8 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--sea);color:var(--cream);font:400 17px/1.5 var(--text);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
-#sea{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:block;touch-action:none;user-select:none;-webkit-user-select:none;outline:none}
+#sea{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:block;touch-action:none;user-select:none;-webkit-user-select:none;outline:none;opacity:0;transition:opacity .8s}
+#sea.there{opacity:1}
 body:is([data-mode="dive"],[data-mode="inside"]) #sea{cursor:crosshair}
 h1,h2,p,ul,ol,dl,dd{margin:0;padding:0}
 ul,ol{list-style:none}
@@ -26,8 +27,10 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #start{width:min(664px,calc(100vw - var(--edge)*2));grid-template-columns:minmax(0,1fr)}
 #start:has(#answers.found) .lead{display:none}
 .lead{font-size:19px;line-height:1.45;max-width:34em;text-wrap:pretty}
-/* Lit windows shine on the water right behind these words. */
+/* Lit windows and the low sun shine on the water right behind these words, so the sea is darker in this corner. */
 #start,#ready,#invited,#credits{text-shadow:0 0 3px #04141b,0 0 9px #04141b,0 0 18px #04141bcc}
+#start,#ready,#invited{isolation:isolate}
+:is(#start,#ready,#invited)::before{content:"";position:absolute;z-index:-1;inset:-90px -170px calc(-130px - var(--foot)) calc(0px - var(--edge));background:radial-gradient(farthest-side at 0 100%,#04141bd0 35%,#04141b8c 65%,#04141b00);pointer-events:none}
 #start .plate,#start .sign,#answers.found button,.enamel{text-shadow:none}
 label{display:block;font-weight:600;margin-bottom:7px}
 .plate{display:flex;gap:0;padding:4px;background:var(--white);border-radius:9px;box-shadow:0 0 0 2px var(--ink)}
@@ -139,9 +142,10 @@ body[data-mode="inside"] :is(#air,#t-ping,.for-street),body:not([data-mode="insi
 #menu::backdrop{background:#020b10b8}
 #menu[open]{display:grid;gap:18px}
 #menu dl{display:grid;gap:7px}
-#menu dl div{display:grid;grid-template-columns:148px 1fr;gap:4px 14px}
-.touch #menu dl div{grid-template-columns:max-content 1fr;column-gap:24px}
+#menu dl div{display:grid;grid-template-columns:148px 1fr;gap:4px 14px;align-items:baseline}
+.touch #menu dl div{grid-template-columns:70px 1fr;column-gap:20px}
 #menu dt{font-weight:700}
+#menu select{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;background:linear-gradient(to top right,#0000 50%,currentcolor 51%) right 15px center/5px 6px no-repeat,linear-gradient(to top left,#0000 50%,currentcolor 51%) right 10px center/5px 6px no-repeat,#0d2c3b;border:1px solid #f1e6cf80;border-radius:6px;padding:3px 30px 4px 9px;max-width:100%;cursor:pointer}
 /* A sheet of writing paper: somebody writes on it, somebody else finds it in a bottle. */
 #invited h2,#write h2{font:700 46px/1 var(--sign);color:#fff;text-wrap:balance}
 #fetch-note:empty,#sent:empty{display:none}
@@ -329,6 +333,14 @@ body:is([data-mode="film"],[data-mode="dive"],[data-mode="inside"],[data-mode="s
   #photo,.touch #photo{width:140px;bottom:calc(var(--foot) + var(--list,52px) + 16px)}
   #photo b,.touch #photo b{margin-top:4px}
   #animals{display:none}
+}
+@media (max-height:480px) and (min-width:641px){
+  /* The buoy with the name on it stands right of the middle. */
+  #ready p,#invited p{max-width:calc(46vw - var(--edge))}
+}
+@media (max-width:380px){
+  #menu{padding:24px 22px 26px}
+  .touch #menu dl div{column-gap:12px}
 }
 @media (max-height:480px) and (max-width:640px){
   #answers:not(.found) button:nth-of-type(n+5){display:none}

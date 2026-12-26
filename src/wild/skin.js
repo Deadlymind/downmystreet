@@ -1,6 +1,7 @@
 // One skin for all the animals that moved into the towns. Their shapes hang on bones, and the bones of everybody lie in
 // one small picture that the graphics card looks things up in. So all of them together need a single shader.
 import * as THREE from "../../vendor/three.module.min.js";
+import { skinHead, skinMain, skinOf, skinVertex } from "../real/skin.js";
 import { uniformsWith, waterGlsl } from "../render/water.js";
 import { Shape } from "../world/shapes.js";
 
@@ -106,6 +107,9 @@ const vertexShader = /* glsl */ `
 attribute vec3 aColor; attribute vec4 aMat, aBone; attribute float aWave;
 uniform highp sampler2D uBones; uniform float uTime;
 varying vec3 vPos, vNor, vColor, vLocal; varying vec4 vMat, vOwn; varying float vKind;
+#ifdef REAL
+varying vec3 vBare, vR0, vR1, vR2; flat varying float vApart; uniform vec4 uTin;
+#endif
 vec4 row(int i,int k){ return texelFetch(uBones,ivec2((i%${WIDE})*4+k,i/${WIDE}),0); }
 void main(){
   int a=int(aBone.x+.5), b=int(aBone.y+.5); float w=aBone.z; vec4 p=vec4(position,1.);
@@ -114,6 +118,9 @@ void main(){
   vec4 r0=mix(row(a,0),row(b,0),w), r1=mix(row(a,1),row(b,1),w), r2=mix(row(a,2),row(b,2),w);
   vPos=vec3(dot(r0,p),dot(r1,p),dot(r2,p)); vNor=vec3(dot(r0.xyz,normal),dot(r1.xyz,normal),dot(r2.xyz,normal));
   vOwn=mix(row(a,3),row(b,3),w); vColor=aColor; vMat=aMat; vLocal=position; vKind=aBone.w;
+#ifdef REAL
+  ${skinVertex}
+#endif
   gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);
 }`;
 
@@ -121,6 +128,9 @@ const fragmentShader = /* glsl */ `
 ${waterGlsl}
 uniform vec4 uShade; uniform float uReel;
 varying vec3 vPos, vNor, vColor, vLocal; varying vec4 vMat, vOwn; varying float vKind;
+#ifdef REAL
+${skinHead}
+#endif
 
 /** Church windows, tiles of a mosque, petals of a lotus: a colour, and how much of it is lead. */
 vec4 pane(vec2 p,float style){
@@ -172,10 +182,17 @@ void main(){
   if(clearOf(vPos,.5,1.7)<hash2(floor(gl_FragCoord.xy))) discard;
   vec4 g=noise4(vLocal.xz*7.+vLocal.y*vec2(5.,3.)), w=noise4(vLocal.xz*1.7+vLocal.y*1.3+3.);
   float gloss=vMat.x, through=vMat.w; vec3 c=vColor*(.72+.5*g.r), glow=vec3(0.); float rough=.10;
+#ifdef REAL
+  vec3 geo=vec3(0.); float metal=0., hollow=1.;
+#endif
   if(vKind<.5){
+#ifdef REAL
+${skinMain}
+#else
     // Skin and scales, and rust, weed and sand on everything they carry around.
     c*=vOwn.yzw; glow=vColor*vOwn.yzw*vMat.y*vOwn.x; float grow=vMat.z; float moss=smoothstep(.62-.42*grow,.80-.30*grow,w.g*.62+g.r*.3+n.y*.12)*step(.01,grow), silt=smoothstep(.25,.85,n.y*.75+g.g*.5-.18)*grow;
     c=mix(c,vec3(.33,.13,.05)*(.5+.9*g.g),smoothstep(.45,.7,g.r*.6+w.r*.5)*grow*gloss*1.3); c=mix(c,vec3(.11,.15,.055)*(.55+.9*g.r),moss*.85); c=mix(c,vec3(.45,.39,.27)*(.7+.5*g.r),silt*.8); gloss*=1.-max(moss,silt); rough+=.3*grow;
+#endif
   } else if(vKind<1.5){
     vec4 q=pane(vLocal.xz,vOwn.y); c=mix(q.rgb*(.75+.5*g.g),vec3(.035,.035,.04),q.a); glow=q.rgb*(1.-q.a)*vMat.y*vOwn.x*(.7+.6*w.r); through=1.-q.a*.9; gloss=mix(.9,.4,q.a); rough=.05;
   } else if(vKind<2.5){
@@ -199,8 +216,13 @@ void main(){
     vec2 b=(p-uShade.xy)/max(uShade.z,.001); float boat=min(length(b*vec2(1.,1.35))-.62,length(b-vec2(0.,.58))-.24); lit*=1.-.94*uShade.w*smoothstep(.12,-.05,boat);
     glow=vec3(.90,.96,1.)*f*lit*vOwn.x*.95; c=vec3(.20)*lit; gloss=0.; if(lit<.01) discard;
   }
+#ifdef REAL
+  if(vKind>=.5){ n=normalize(n+vec3(g.g-.5,g.b-.5,g.r-.5)*rough); geo=n; rough=mix(.92,.24,gloss); }
+  gl_FragColor=vec4(submerge(lit(c,n,geo,vPos,rough,metal,hollow,through)+glow,vPos),1.);
+#else
   n=normalize(n+vec3(g.g-.5,g.b-.5,g.r-.5)*rough);
   gl_FragColor=vec4(submerge(shine(c,n,vPos,gloss,through)+glow,vPos),1.);
+#endif
 }`;
 
 let made = null;
@@ -209,6 +231,9 @@ export function coat() {
   if (made) return made;
   const own = { uBones: { value: rig.picture }, uShade: { value: new THREE.Vector4() }, uReel: { value: 0 } };
   const picture = new THREE.ShaderMaterial({ uniforms: uniformsWith(own), vertexShader, fragmentShader, side: THREE.DoubleSide });
+  // The realistic look has a better skin for them.
+  picture.userData.sort = skinOf;
+  picture.userData.real = (tin) => new THREE.ShaderMaterial({ uniforms: { ...picture.uniforms, uTin: { value: tin } }, vertexShader, fragmentShader, defines: { REAL: 1 }, side: THREE.DoubleSide });
   const shadow = new THREE.ShaderMaterial({ uniforms: uniformsWith(own), vertexShader, fragmentShader: "void main(){ gl_FragColor=vec4(1.); }", side: THREE.DoubleSide });
   return (made = { picture, shadow, shade: own.uShade.value, reel: own.uReel });
 }

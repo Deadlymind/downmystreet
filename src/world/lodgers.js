@@ -12,7 +12,7 @@ const mixed = (a, b) => {
 };
 
 function fishShape() {
-  const s = new Thing();
+  const s = new Thing("flesh", true);
   const paint = mixed("#ff8a1f", "#fff0d8");
   s.add(new THREE.SphereGeometry(0.5, 14, 10), "#ffffff", { size: [0.17, 0.36, 0.72], gloss: 0.85, tint: (v) => paint(-v.y * 5 - 0.25 + (v.z > 0.24 ? 0.4 : 0)) });
   const fin = (points, at = [0, 0, 0], turn = [0, 0, 0]) => s.add(new THREE.ShapeGeometry(new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(-Math.PI / 2), "#ff9d3a", { at, turn, through: 1, gloss: 0.3 });
@@ -23,7 +23,7 @@ function fishShape() {
   return s.geometry();
 }
 function seahorseShape() {
-  const s = new Thing();
+  const s = new Thing("flesh", true);
   // It looks along +z; the tail rolls up in front of it.
   const line = [[0, 0.33, 0.02], [0, 0.29, -0.035], [0, 0.2, -0.05], [0, 0.08, 0.005], [0, -0.05, 0.015], [0, -0.17, -0.02], [0, -0.26, 0.0], [0, -0.29, 0.06], [0, -0.25, 0.1], [0, -0.21, 0.07], [0, -0.23, 0.045]];
   const thick = (t) => 0.03 + 0.055 * Math.exp(-(((t - 0.36) / 0.15) ** 2)) - 0.024 * t + 0.004 * Math.sin(t * 90);
@@ -38,13 +38,13 @@ function seahorseShape() {
 }
 
 function balloonShape() {
-  const s = new Thing();
+  const s = new Thing("rubber", true);
   s.turned([[0.001, -0.165], [0.012, -0.155], [0.05, -0.13], [0.1, -0.07], [0.13, 0.0], [0.135, 0.05], [0.115, 0.105], [0.07, 0.143], [0.001, 0.157]], "#ffffff", { through: 0.95, gloss: 0.9 }, 22).tube(0.004, 0.018, 0.022, "#ffffff", { at: [0, -0.171, 0], through: 0.6 }, 8);
   s.add(snake([[0, -0.18, 0], [0.012, -0.32, 0.01], [-0.012, -0.5, 0], [0.014, -0.68, -0.012], [0, -0.84, 0.01]], () => 0.0022, 20, 4), "#d8d0ba");
   return s.geometry();
 }
 function umbrellaShape() {
-  const s = new Thing();
+  const s = new Thing("cloth");
   const paint = [new THREE.Color("#c23a2a").toArray(), new THREE.Color("#efe5cc").toArray()];
   const canopy = (inside) =>
     net(48, 9, (u, v) => {
@@ -62,7 +62,7 @@ function umbrellaShape() {
   return s.geometry();
 }
 function duckShape() {
-  const s = new Thing();
+  const s = new Thing("rubber", true);
   const [yellow, o] = ["#f2c02e", { gloss: 0.8 }];
   s.add(new THREE.SphereGeometry(0.06, 20, 14), yellow, { ...o, at: [0, 0, 0], size: [0.95, 0.72, 1.3] }).add(snake([[0, 0.012, -0.05], [0, 0.03, -0.08], [0, 0.055, -0.098]], (t) => 0.026 * (1 - t) + 0.002, 7, 9), yellow, o);
   s.ball(0.04, yellow, { ...o, at: [0, 0.062, 0.045] }, 18, 14).add(new THREE.SphereGeometry(0.018, 12, 8), "#d8571f", { ...o, at: [0, 0.056, 0.086], size: [1.1, 0.42, 1.1] });
@@ -74,7 +74,7 @@ function crabShape() {
   // The cup it has moved into, and what looks out of it.
   const cup = new Thing();
   cup.turned([[0.001, 0.062], [0.026, 0.06], [0.03, 0.052], [0.044, 0.02], [0.047, -0.012], [0.044, -0.013], [0.041, 0.018], [0.026, 0.05], [0.001, 0.052]], "#e9e2cf", { gloss: 0.9, turn: [-0.5, 0, 0], at: [0, 0.052, -0.012] }, 24).ring(0.022, 0.005, "#e9e2cf", { gloss: 0.9, at: [0.052, 0.066, -0.026], size: [0.85, 1.1, 1] }, 7, 16).ring(0.0462, 0.0022, "#2c5c96", { gloss: 0.9, at: [0, 0.0445, 0.0015], turn: [Math.PI / 2 - 0.5, 0, 0] }, 5, 26);
-  const crab = new Thing();
+  const crab = new Thing("flesh", true);
   const [red, dark] = ["#c9542c", "#7d2f1a"];
   crab.add(new THREE.SphereGeometry(0.024, 14, 10), red, { at: [0, 0.03, 0.028], size: [1.1, 0.8, 1], gloss: 0.4 });
   for (const x of [-1, 1]) {
@@ -87,7 +87,7 @@ function crabShape() {
 
 /** The one in the bath: a head, six arms over the edge, and two that are busy. */
 function octopusShape(rim) {
-  const s = new Thing();
+  const s = new Thing("flesh", true);
   const along = (list) => {
     const line = new THREE.SplineCurve(list.map((v, i) => new THREE.Vector2(i, v)));
     return (t) => Math.max(0.002, line.getPoint(t).y);
@@ -124,11 +124,11 @@ function octopusShape(rim) {
 }
 /** An arm that holds the brush. Its hand is at the middle, so that it turns from there. */
 function brushShape() {
-  const s = new Thing();
+  const s = new Thing("flesh");
   s.add(snake([[0, -0.1, 0], [0.008, 0.02, 0], [0, 0.13, 0.004]], () => 0.0085, 8, 7), "#b07a40", { gloss: 0.4 }).add(new THREE.SphereGeometry(0.045, 16, 10), "#b07a40", { at: [0, 0.175, 0.006], size: [0.72, 1.15, 0.34], gloss: 0.4 }).add(new THREE.SphereGeometry(0.042, 16, 10), "#e9dfc6", { at: [-0.018, 0.175, 0.006], size: [0.5, 1.0, 0.66] });
   // The hand goes round the handle twice.
   const coil = Array.from({ length: 11 }, (_, i) => [Math.cos(i * 1.2) * 0.026, 0.028 - i * 0.0062, Math.sin(i * 1.2) * 0.026]);
-  s.add(snake([[0.17, -0.36, -0.06], [0.2, -0.22, -0.02], [0.17, -0.09, 0.02], [0.09, 0.0, 0.035], ...coil], (t) => 0.043 * (1 - t) ** 0.9 + 0.006, 52, 10), "#ffffff", { gloss: 0.55, sway: () => 0 });
+  s.add(snake([[0.17, -0.36, -0.06], [0.2, -0.22, -0.02], [0.17, -0.09, 0.02], [0.09, 0.0, 0.035], ...coil], (t) => 0.043 * (1 - t) ** 0.9 + 0.006, 52, 10), "#ffffff", { gloss: 0.55, made: "flesh", sway: () => 0 });
   return s.geometry();
 }
 export class Lodgers {

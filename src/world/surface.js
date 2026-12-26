@@ -2,21 +2,10 @@
 import * as THREE from "../../vendor/three.module.min.js";
 import { floodGlsl, SEA, uniformsWith, waterGlsl } from "../render/water.js";
 import { solidMaterial } from "./materials.js";
-import { Shape } from "./shapes.js";
+import { rings, Shape } from "./shapes.js";
 import { boardMaterial } from "./signs.js";
-
-const WAVES = [
-  [0.34, 0.105, 0.05, 0.62],
-  [0.22, -0.07, 0.165, 0.83],
-  [0.11, 0.31, 0.23, -1.25],
-  [0.05, -0.55, 0.47, 1.9],
-];
-/** Height of the sea at a place, the same in the shader and here. */
-export const waveAt = (x, z, t) => WAVES.reduce((sum, [a, kx, kz, w]) => sum + a * Math.sin(x * kx + z * kz + t * w), 0);
-const f = (v) => v.toFixed(4);
-export const waveGlsl = `
-float swell(vec2 p){ return ${WAVES.map(([a, x, z, w]) => `${f(a)}*sin(p.x*${f(x)}+p.y*${f(z)}+uTime*${f(w)})`).join("+")}; }
-vec2 slope(vec2 p){ return ${WAVES.map(([a, x, z, w]) => `${f(a)}*cos(p.x*${f(x)}+p.y*${f(z)}+uTime*${f(w)})*vec2(${f(x)},${f(z)})`).join("+")}; }`;
+import { waveAt, waveGlsl } from "./waves.js";
+import { realSea } from "../real/sea.js";
 
 /** With `film` it is the sea on its way in: a finer sheet with a front, foam and a mirror. */
 export function makeOcean(film = false) {
@@ -74,7 +63,7 @@ export function makeOcean(film = false) {
         vec3 n=normalize(vec3(-s.x,1.,-s.y));
         if(uUnder<.5){
           float facing=max(dot(-v,n),0.02); float fresnel=.02+.98*pow(1.-facing,5.); fresnel*=mix(1.,.82,smoothstep(20.,300.,far));
-          vec3 r=reflect(v,n); r.y=abs(r.y)+.004; r=normalize(r); vec3 sky=duskSky(r);
+          vec3 r=reflect(v,n); r.y=abs(r.y)+.004; r=normalize(r); vec3 sky=skyOf(r,.5+3.*smoothstep(20.,400.,far));
           float crest=smoothstep(.1,.75,vPos.y-uSea); vec3 deep=mix(vec3(.0035,.017,.024),vec3(.010,.070,.072),crest*.8);
           #ifdef FILM
           // In the streets the water carries mud and mirrors the houses.
@@ -109,7 +98,7 @@ export function makeOcean(film = false) {
             c=mix(c,lit,white*.92);
           }
           #endif
-          c=mix(c,duskSky(normalize(vec3(v.x,.012,v.z))),smoothstep(160.,1500.,far)*.93);
+          c=mix(c,skyOf(normalize(vec3(v.x,.012,v.z)),2.),smoothstep(160.,1500.,far)*.93);
           gl_FragColor=vec4(c,1.);
         } else {
           // From below: a bright round window straight up, a dark mirror around it.
@@ -119,6 +108,8 @@ export function makeOcean(film = false) {
         }
       }`,
   });
+  material.userData.real = () => realSea(material);
+  material.userData.sort = () => ({});
   const mesh = new THREE.Mesh(g, material);
   mesh.frustumCulled = false;
   return mesh;
@@ -144,6 +135,43 @@ function village() {
   const r = () => ((a = (a * 16807) % 2147483647) / 2147483647);
   const turned = (x, z, t) => [x * Math.cos(t) + z * Math.sin(t), -x * Math.sin(t) + z * Math.cos(t)];
 
+  // What one sees from below: rows of steel drums that carry the raft, the beams that hold them, weed, and ropes full of mussels.
+  let b = 4711;
+  const q = () => ((b = (b * 16807) % 2147483647) / 2147483647);
+  const floats = (w, d, t, put) => {
+    const [n, m] = [Math.round(w / 1.02), Math.max(2, Math.round(d / 1.3))];
+    const lie = (at, swing = 0) => ({ ...at, turn: [Math.PI / 2, 0, -t - swing] });
+    for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) {
+      if (i && i < n - 1 && q() < 0.14) continue;
+      const [px, py, pz, swing] = [-w / 2 + 0.52 + (i * (w - 1.04)) / (n - 1), 0.02 + (q() - 0.5) * 0.1, -d / 2 + 0.58 + (k * (d - 1.16)) / (m - 1), (q() - 0.5) * 0.14];
+      const paint = [RUST, "#1f4a55", "#8a5a1c", "#3c4a3c", "#6d2a1c"][Math.floor(q() * 5)];
+      s.tube(0.38, 0.38, 1.0, paint, lie(put(px, py, pz, { gloss: 0.42, grow: 0.5 }), swing), 11);
+      for (const e of [-0.18, 0.18]) s.tube(0.4, 0.4, 0.05, paint, lie(put(px + Math.sin(-swing) * e, py, pz + e, { gloss: 0.42, grow: 0.5 }), swing), 11, true);
+    }
+    for (const e of [-0.4, 0, 0.4]) s.box(w * 1.01, 0.13, 0.17, "#4a3423", put(0, -0.42, d * e, { gloss: 0.1, grow: 0.5 }));
+    // Weed at the edges.
+    for (let i = 0; i < 12; i++) {
+      const side = i % 2 ? 1 : -1;
+      const { at } = i % 3 ? put((q() - 0.5) * w, -0.28, side * (d / 2 - 0.1)) : put(side * (w / 2 - 0.1), -0.28, (q() - 0.5) * d);
+      for (let k = 0; k < 4; k++) {
+        const [a, long] = [q() * 6.28, 0.35 + q() * 0.9];
+        const [dx, dz] = [Math.cos(a), Math.sin(a)];
+        s.bent([[0, 0, 0], [dx * 0.1, -long * 0.4, dz * 0.1], [dx * 0.06, -long * 0.75, dz * 0.12], [dx * 0.16, -long, dz * 0.1]].map((p) => p.map((v, j) => v + at[j])), 0.017, k % 2 ? "#4c5320" : "#5d4a1c", { through: 0.8, gloss: 0.2 }, 5, 3);
+      }
+    }
+    // The people up there live on mussels.
+    for (let i = 0; i < 5; i++) {
+      const { at } = put(-w / 2 + ((i + 0.5 + (q() - 0.5) * 0.5) * w) / 5, -0.3, (i % 2 ? 0.27 : -0.2) * d + (q() - 0.5) * 0.5);
+      const [long, id, dx, dz] = [1.5 + q() * 2.4, q() * 90, (q() - 0.5) * 0.3, (q() - 0.5) * 0.3];
+      const down = (k) => [at[0] + dx * k * k, at[1] - long * k, at[2] + dz * k * k];
+      s.bent([0, 0.25, 0.5, 0.75, 1].map(down), 0.022, "#8d7a55", { gloss: 0.1 }, 10, 5);
+      s.add(rings(19, 7, (k, a) => {
+        const [px, py, pz] = down(0.2 + 0.8 * k);
+        const thick = Math.sin(Math.PI * Math.min(1, k * 1.02 + 0.03)) ** 0.35 * (0.1 + 0.035 * Math.sin(k * 23 + id) + 0.022 * Math.sin(a * 3 + k * 41 + id) + 0.016 * Math.sin(a * 5 - k * 67));
+        return [px + Math.cos(a) * thick, py, pz + Math.sin(a) * thick];
+      }), "#2b303a", { through: 0.2, gloss: 0.3 });
+    }
+  };
   const raft = (x, z, t, w, d) => {
     const put = (px, py, pz, more = {}) => {
       const [qx, qz] = turned(px, pz, t);
@@ -152,8 +180,7 @@ function village() {
     const planks = Math.round(w / 0.46);
     for (let i = 0; i < planks; i++) s.box(0.42, 0.1, d + (r() - 0.5) * 0.35, [0.21 + r() * 0.07, 0.145 + r() * 0.05, 0.09 + r() * 0.03], put(-w / 2 + (i + 0.5) * (w / planks), 0.55 + r() * 0.02, 0, { gloss: 0.12 }));
     for (const e of [-0.42, 0, 0.42]) s.box(w, 0.16, 0.2, DARK, put(0, 0.42, d * e));
-    s.box(w * 0.98, 0.3, d * 0.96, "#1d1711", put(0, -0.16, 0));
-    for (let i = 0; i < Math.max(2, Math.round(w / 1.6)); i++) for (const e of [-0.36, 0.36]) s.tube(0.36, 0.36, 1.1, [RUST, "#1f4a55", "#8a5a1c", "#3c4a3c"][Math.floor(r() * 4)], put(-w / 2 + 0.8 + i * ((w - 1.6) / Math.max(1, Math.round(w / 1.6) - 1)), 0.08, d * e, { gloss: 0.4, grow: 0.5, turn: [Math.PI / 2, 0, 0] }), 14);
+    floats(w, d, t, put);
     for (let i = 0; i < 6; i++) s.tube(0.05, 0.06, 1.1, WOOD, put((i % 2 ? 1 : -1) * (w / 2 - 0.1), 1.0, -d / 2 + 0.2 + Math.floor(i / 2) * (d / 2 - 0.2)), 6);
     return put;
   };
@@ -225,9 +252,10 @@ function village() {
   const green = raft(12.6, 3.4, -0.5, 6, 4.6);
   for (let i = 0; i <= 5; i++) s.add(new THREE.TorusGeometry(1.7, 0.045, 5, 18, Math.PI), "#cfc6aa", { ...green(0, 0.62, -1.9 + i * 0.76), gloss: 0.4 });
   {
-    const g = new THREE.CylinderGeometry(1.67, 1.67, 3.8, 20, 1, true, -Math.PI / 2, Math.PI);
-    g.rotateX(Math.PI / 2);
-    s.add(g, "#38584a", { ...green(0, 0.62, 0), gloss: 1 });
+    // Old foil over the bows. In front it is open.
+    const g = new THREE.CylinderGeometry(1.67, 1.67, 2.6, 20, 1, true, -Math.PI / 2, Math.PI);
+    g.rotateX(-Math.PI / 2);
+    s.add(g, "#a9b5a2", { ...green(0, 0.62, -0.6), gloss: 0.3, glow: 0.02 });
   }
   for (let i = 0; i < 9; i++) s.ball(0.3 + r() * 0.2, "#4f6b2c", green(-1 + (i % 3), 0.86, -1.4 + Math.floor(i / 3) * 1.3), 8, 6);
   built();
@@ -310,6 +338,8 @@ export class Surface {
     this.village.position.set(-13.4, 0, -14.2);
     this.village.rotation.y = 0.18;
     this.rafts = make(s);
+    // Old boards, whatever colour they are painted.
+    this.rafts.material.uniforms.uTimber.value = 1;
     this.village.add(this.rafts);
     this.panes = panes.map((one) => make(one, 0.012));
     this.strings = make(strings, 0.02);
@@ -412,12 +442,16 @@ export class Surface {
 
   /** Swaps the open sea for the sea on its way in. */
   come(on) {
-    if (on && !this.tide) {
-      this.tide = makeOcean(true);
-      this.group.add(this.tide);
-    }
-    if (this.tide) this.tide.visible = on;
+    this.ready();
+    this.tide.visible = on;
     this.coming = on;
+  }
+  /** Builds the sea on its way in. */
+  ready() {
+    if (this.tide) return;
+    this.tide = makeOcean(true);
+    this.tide.visible = false;
+    this.group.add(this.tide);
   }
 
   /** How much of the village stands, from 0 to 1. */

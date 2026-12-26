@@ -99,6 +99,7 @@ export class TownView {
     this.streets.material = on ? this.then.streets : this.now;
     for (const mesh of this.floor) mesh.material = on ? this.then.sand : this.sand;
     for (const one of this.loose) one.mesh.visible = one.when !== (on ? "later" : "then");
+    this.look?.dress();
   }
 
   /** The plants around a place, for whoever wants to take a picture there: { x, z, foot, top }. */

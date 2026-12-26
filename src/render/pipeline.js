@@ -9,6 +9,22 @@ const beamFragment = (head = "", rooms = "") => /* glsl */ `
 ${waterGlsl}
 ${head}
 varying vec2 vUv; uniform sampler2D uDepth; uniform mat4 uUnproject; uniform float uFrame, uShafts, uHaze;
+#ifdef CORNERS
+uniform vec2 uView, uPixel;
+vec3 placeAt(vec2 p){ vec4 h=uUnproject*vec4(p*2.-1.,textureLod(uDepth,p,0.).r*2.-1.,1.); return h.xyz/h.w; }
+/** How much of the soft light from all around reaches a place: less in corners, under cars and behind shutters. */
+float corners(vec3 p,float far){
+  if(textureLod(uDepth,vUv,0.).r>.99999||far>70.) return 1.;
+  vec3 r=placeAt(vUv+vec2(uPixel.x,0.))-p, l=p-placeAt(vUv-vec2(uPixel.x,0.)), u=placeAt(vUv+vec2(0.,uPixel.y))-p, d=p-placeAt(vUv-vec2(0.,uPixel.y));
+  vec3 n=normalize(cross(dot(r,r)<dot(l,l)?r:l,dot(u,u)<dot(d,d)?u:d)); if(dot(n,uCam-p)<0.) n=-n;
+  float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), sum=0.;
+  for(int i=0;i<CORNERS;i++){
+    float k=(float(i)+turn)/float(CORNERS), a=float(i)*2.39996+turn*6.2832; vec2 o=vec2(cos(a),sin(a))*mix(.04,1.8,k*k)/(uView*2.*far); o*=min(1.,.22/length(o));
+    vec3 v=placeAt(vUv+o)-p; float q=dot(v,v); sum+=max(dot(v,n)/sqrt(q+1e-4)-.09,0.)*max(0.,1.-q*.2);
+  }
+  return mix(1.,clamp(1.-sum*2.1/float(CORNERS),0.,1.),exp(-far*.028));
+}
+#endif
 void main(){
   vec4 h=uUnproject*vec4(vUv*2.-1.,texture2D(uDepth,vUv).r*2.-1.,1.); vec3 dir=h.xyz/h.w-uCam; float far=length(dir); dir/=far;
   vec3 sum=vec3(0.);
@@ -52,7 +68,11 @@ void main(){
     }
     ${rooms}
   }
-  gl_FragColor=vec4(sum,1.);
+  float shade=1.;
+#ifdef CORNERS
+  shade=corners(h.xyz/h.w,far);
+#endif
+  gl_FragColor=vec4(sum,shade);
 }`;
 
 const blurFragment = /* glsl */ `
@@ -63,7 +83,13 @@ void main(){
   for(int i=1;i<=4;i++){ float g=exp(-float(i*i)*.11)*.2; vec2 o=uStep*(float(i)*1.5-.25);
     float a=g*exp(-abs(z(vUv+o)-c)/c*4.), b=g*exp(-abs(z(vUv-o)-c)/c*4.);
     sum+=texture2D(uImage,vUv+o).rgb*a+texture2D(uImage,vUv-o).rgb*b; w+=a+b; }
+#ifdef CORNERS
+  float shade=texture2D(uImage,vUv).a*.22, all=.22;
+  for(int i=1;i<=4;i++){ float g=exp(-float(i*i)*.11)*.2; vec2 o=uStep*(float(i)*1.5-.25); float a=g*exp(-abs(z(vUv+o)-c)/c*24.), b=g*exp(-abs(z(vUv-o)-c)/c*24.); shade+=texture2D(uImage,vUv+o).a*a+texture2D(uImage,vUv-o).a*b; all+=a+b; }
+  gl_FragColor=vec4(sum/w,shade/all);
+#else
   gl_FragColor=vec4(sum/w,1.);
+#endif
 }`;
 
 const downFragment = /* glsl */ `
@@ -102,6 +128,10 @@ void main(){
   if(uHurt>.001) uv+=vec2(sin(uv.y*37.+uTime*41.),cos(uv.x*29.+uTime*37.))*.006*uHurt;
   vec2 split=mid*r2*(.012+.05*uHurt+.02*uWet);
   vec3 c; c.r=texture2D(uImage,uv+split).r; c.g=texture2D(uImage,uv).g; c.b=texture2D(uImage,uv-split).b;
+#ifdef CORNERS
+  // The shade in the corners. Where the lamp shines straight in there is less of it.
+  c*=mix(texture2D(uBeam,uv).a,1.,.6*smoothstep(.05,.8,dot(c,vec3(.3,.55,.15))));
+#endif
   c+=texture2D(uBeam,uv).rgb; c+=texture2D(uBloom,uv).rgb*uBloomAmount;
   // The sonar draws every edge it has passed.
   if(uPing.w<8.&&uUnder>.5){
@@ -119,7 +149,11 @@ void main(){
       }
     }
   }
+#ifdef CORNERS
+  c*=uExposure*mix(1.,mix(.72,.42,uUnder),smoothstep(.10,.62,r2));
+#else
   c*=uExposure*mix(1.,.42,smoothstep(.10,.62,r2));
+#endif
   c=film(c);
   // A little colour of the deep in the shadows, warmth in the lights.
   float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,1.10); c+=vec3(-.004,.004,.008)*(1.-l)*uUnder;
@@ -156,7 +190,7 @@ export class Pipeline {
     this.eye = new THREE.Camera();
     const pass = (fragmentShader, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: flatVertex, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...extra });
     this.unproject = new THREE.Matrix4();
-    const own = { uDepth: { value: null }, uUnproject: { value: this.unproject }, uFrame: { value: 0 }, uShafts: { value: 0 }, uHaze: { value: 0.026 } };
+    const own = { uDepth: { value: null }, uUnproject: { value: this.unproject }, uFrame: { value: 0 }, uShafts: { value: 0 }, uHaze: { value: 0.026 }, uView: { value: new THREE.Vector2(1, 1) }, uPixel: { value: new THREE.Vector2() } };
     this.beam = pass(beamFragment(), uniformsWith(own), { defines: { STEPS: steps } });
     this.beamIn = (head, rooms, more) => pass(beamFragment(head, rooms), uniformsWith({ ...own, ...more }), { defines: { STEPS: steps } });
     this.room = null;
@@ -168,7 +202,14 @@ export class Pipeline {
     this.mirrorCamera = new THREE.PerspectiveCamera();
     this.mirrorPlane = new THREE.Plane();
     this.mirrorMat = new THREE.Matrix4();
-    this.mirrorScale = beamScale;
+  }
+
+  /** The same steps for the realistic look, which also has soft shade in all its corners. */
+  cornered({ fragmentShader, uniforms, defines, userData }) {
+    return (userData.fine ??= new THREE.ShaderMaterial({ vertexShader: flatVertex, fragmentShader, uniforms, defines: { ...defines, CORNERS: 12 }, depthTest: false, depthWrite: false }));
+  }
+  get fine() {
+    return (this.fineSet ??= Object.fromEntries(["beam", "blur", "final"].map((name) => [name, this.cornered(this[name])])));
   }
 
   /** Draws the scene as the water at height y sees it. The mirror itself must be hidden meanwhile. */
@@ -209,17 +250,24 @@ export class Pipeline {
     return this.mirror.texture;
   }
 
+  /** Weaker computers get fewer samples at the edges, and smaller beams and mirrors. */
+  lighten(on) {
+    this.light = on;
+    this.width = 0;
+  }
   setSize(width, height) {
     if (this.width === width && this.height === height) return;
     this.width = width;
     this.height = height;
+    const beamScale = Math.min(this.beamScale, this.light ? 0.4 : 1);
+    this.mirrorScale = beamScale;
     this.main?.dispose();
     this.beams?.forEach((one) => one.dispose());
     this.glow?.forEach((one) => one.dispose());
     const half = { type: THREE.HalfFloatType, depthBuffer: false };
-    this.main = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: this.samples, depthTexture: new THREE.DepthTexture(width, height) });
-    const bw = Math.max(8, Math.round(width * this.beamScale));
-    const bh = Math.max(8, Math.round(height * this.beamScale));
+    this.main = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: Math.min(this.samples, this.light ? 2 : 4), depthTexture: new THREE.DepthTexture(width, height) });
+    const bw = Math.max(8, Math.round(width * beamScale));
+    const bh = Math.max(8, Math.round(height * beamScale));
     this.beams = [new THREE.WebGLRenderTarget(bw, bh, half), new THREE.WebGLRenderTarget(bw, bh, half)];
     this.glow = [];
     let w = width;
@@ -268,12 +316,18 @@ export class Pipeline {
     renderer.render(scene, camera);
     const depth = this.main.depthTexture;
 
-    const beam = this.room ?? this.beam;
+    const steps = this.real ? this.fine : this;
+    const beam = !this.room ? steps.beam : this.real ? this.cornered(this.room) : this.room;
+    if (this.real) {
+      const { elements } = camera.projectionMatrix;
+      beam.uniforms.uView.value.set(1 / elements[0], 1 / elements[5]);
+      beam.uniforms.uPixel.value.set(1 / this.width, 1 / this.height);
+    }
     beam.uniforms.uDepth.value = depth;
     beam.uniforms.uFrame.value = this.frame;
     beam.uniforms.uShafts.value = this.shafts;
     this.draw(beam, this.beams[0]);
-    if (under) {
+    if (under || this.real) {
       this.blur.uniforms.uDepth.value = depth;
       for (const [from, to, x, y] of [
         [0, 1, 1, 0],
@@ -281,7 +335,7 @@ export class Pipeline {
       ]) {
         this.blur.uniforms.uImage.value = this.beams[from].texture;
         this.blur.uniforms.uStep.value.set(x / this.beams[0].width, y / this.beams[0].height);
-        this.draw(this.blur, this.beams[to]);
+        this.draw(steps.blur, this.beams[to]);
       }
     }
 
@@ -317,7 +371,7 @@ export class Pipeline {
     u.uHurt.value = this.hurt;
     u.uNearFar.value = 1 / camera.near - 1 / camera.far;
     u.uBloomAmount.value = this.bloom * 0.1;
-    this.draw(this.final, target);
+    this.draw(steps.final, target);
     renderer.setRenderTarget(null);
   }
 }

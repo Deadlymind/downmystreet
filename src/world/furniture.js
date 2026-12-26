@@ -4,6 +4,7 @@ import * as THREE from "../../vendor/three.module.min.js";
 import { dice } from "../map/shape.js";
 import { PIECES, SHEET } from "./pictures.js";
 import { Shape } from "./shapes.js";
+import { STUFF, stuffOf } from "./stuff.js";
 
 const [WOOD, DARK, HONEY, CREAM, BRASS, IRON] = ["#6b4124", "#2b1911", "#b07a40", "#e8dcc1", "#c4923a", "#2a2f31"];
 const [RED, BLUE, GREEN, YELLOW] = ["#b8372a", "#2f5f8c", "#5f8f78", "#e2a62f"];
@@ -90,14 +91,33 @@ export function snake(points, thick, along = 16, sides = 8) {
   });
 }
 
+let parts = 0;
 export class Thing extends Shape {
-  constructor() {
+  /** `usual` is what its dull parts are made of. With `all` everything is, but for metal and eyes. */
+  constructor(usual = "paint", all = false) {
     super();
     this.sway = [];
+    // Where a corner lies on its own part, the longest way first, and the number of that part: so the grain of the wood
+    // runs along every leg and every board, whichever way it is turned.
+    this.own = [];
+    this.usual = usual;
+    this.all = all;
   }
   add(geometry, color, options = {}) {
-    super.add(geometry, color, options);
-    for (let i = this.sway.length * 3; i < this.position.length; i += 3) this.sway.push(options.sway ? options.sway(this.position[i], this.position[i + 1], this.position[i + 2]) : 0);
+    const { gloss = 0.1, through = 0, sway, size = 1 } = options;
+    const first = this.position.length / 3;
+    const guess = stuffOf(color, gloss, through, this.usual);
+    const made = STUFF.indexOf(options.made ?? (this.all && guess !== "metal" && color !== "#0a0a0a" ? this.usual : guess));
+    super.add(geometry, color, { ...options, grow: made });
+    for (let i = first * 3; i < this.position.length; i += 3) this.sway.push(sway ? sway(this.position[i], this.position[i + 1], this.position[i + 2]) : 0);
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox;
+    const scale = Array.isArray(size) ? size : [size, size, size];
+    const long = [0, 1, 2].map((a) => (max.getComponent(a) - min.getComponent(a)) * Math.abs(scale[a]));
+    const [a, b, c] = [0, 1, 2].sort((p, q) => long[q] - long[p] || p - q);
+    const { array } = geometry.attributes.position;
+    const part = (++parts * 0.6180339) % 1;
+    for (let i = 0; i < array.length; i += 3) this.own.push((array[i + a] - min.getComponent(a)) * scale[a], (array[i + b] - min.getComponent(b)) * scale[b], (array[i + c] - min.getComponent(c)) * scale[c], part);
     return this;
   }
   block(w, h, d, color, options, r) {
@@ -108,7 +128,7 @@ export class Thing extends Shape {
     return this;
   }
   geometry() {
-    return super.geometry().setAttribute("aSway", new THREE.BufferAttribute(new Float32Array(this.sway), 1));
+    return super.geometry().setAttribute("aSway", new THREE.BufferAttribute(new Float32Array(this.sway), 1)).setAttribute("aOwn", new THREE.BufferAttribute(new Float32Array(this.own), 4));
   }
 }
 
@@ -157,12 +177,12 @@ const leg = [[0.02, 0], [0.026, 0.02], [0.02, 0.05], [0.034, 0.16], [0.024, 0.24
 const MAKE = {
   chair({ hard: s }, { tone = "#7d4a25", high }) {
     const o = { gloss: 0.4 };
-    s.tube(0.2, 0.19, 0.03, tone, { ...o, at: [0, 0.455, 0] }, 22).ring(0.2, 0.015, tone, { ...o, at: [0, 0.462, 0], turn: FLAT }, 6, 22).tube(0.165, 0.165, 0.006, "#c9a468", { gloss: 0.1, at: [0, 0.473, 0] }, 18);
+    s.tube(0.2, 0.19, 0.03, tone, { ...o, at: [0, 0.455, 0] }, 22).ring(0.2, 0.015, tone, { ...o, at: [0, 0.462, 0], turn: FLAT }, 6, 22).tube(0.165, 0.165, 0.006, "#c9a468", { gloss: 0.1, at: [0, 0.473, 0], made: "wicker" }, 18);
     for (const [x, z] of box4(0.14, 0.14)) s.bent([[x * 0.95, 0.45, z * 0.95], [x * 1.04, 0.24, z * 1.08], [x * 1.25, 0, z * 1.32]], 0.014, tone, o, 5, 6);
     s.ring(0.158, 0.008, tone, { ...o, at: [0, 0.21, 0], turn: FLAT }, 5, 18);
     s.bent([[-0.17, 0.45, -0.11], [-0.195, 0.68, -0.19], [-0.14, 0.88, -0.23], [0, 0.94, -0.24], [0.14, 0.88, -0.23], [0.195, 0.68, -0.19], [0.17, 0.45, -0.11]], 0.014, tone, o, 20, 6);
     s.bent([[-0.09, 0.45, -0.15], [-0.105, 0.64, -0.19], [-0.06, 0.78, -0.21], [0, 0.81, -0.215], [0.06, 0.78, -0.21], [0.105, 0.64, -0.19], [0.09, 0.45, -0.15]], 0.009, tone, o, 14, 5);
-    if (high) s.pillow(0.36, 0.36, 0.11, "#d8a33a", { at: [0, 0.52, 0], turn: FLAT }).pillow(0.34, 0.34, 0.1, "#3f6f8c", { at: [0.01, 0.6, 0.01], turn: [FLAT[0], 0, 0.3] });
+    if (high) s.pillow(0.36, 0.36, 0.11, "#d8a33a", { at: [0, 0.52, 0], turn: FLAT, made: "cloth" }).pillow(0.34, 0.34, 0.1, "#3f6f8c", { at: [0.01, 0.6, 0.01], turn: [FLAT[0], 0, 0.3], made: "cloth" });
   },
   party({ hard: s, soft }, one, seed) {
     const [w, d, h] = [0.96, 1.95, 0.76];
@@ -198,7 +218,7 @@ const MAKE = {
         const over = seed() < 0.3;
         s.turned(cup, colour, { at: [x * 0.62, h + (over ? 0.04 : 0), z + 0.19], turn: over ? [0, 0, 1.6] : [0, 0, 0], gloss: 0.8 }, 14);
         for (const [i, dz] of [[0, -0.14], [1, 0.14]]) s.block(0.15, 0.004, i ? 0.012 : 0.018, "#c9c6bb", { at: [px, h + 0.004, pz + dz], turn: [0, seed() * 0.2 - 0.1, 0], gloss: 1 }, 0.002);
-        if (seed() < 0.75) s.tube(0.002, 0.058, 0.14, [RED, BLUE, YELLOW, "#d9d0b4"][Math.floor(seed() * 4)], { at: [px * 0.96, h + 0.09, pz], turn: [seed() * 0.3, 0, seed() * 0.3 - 0.15] }, 14, true);
+        if (seed() < 0.75) s.tube(0.002, 0.058, 0.14, [RED, BLUE, YELLOW, "#d9d0b4"][Math.floor(seed() * 4)], { at: [px * 0.96, h + 0.09, pz], turn: [seed() * 0.3, 0, seed() * 0.3 - 0.15], made: "paper" }, 14, true);
       }
     // The cake has turned into a sponge. A real one.
     s.turned([[0.001, 0], [0.09, 0], [0.03, 0.02], [0.02, 0.09], [0.2, 0.11], [0.205, 0.12], [0.001, 0.12]], "#d6dcd4", { at: [0, h, 0], gloss: 0.9 }, 26);
@@ -214,11 +234,11 @@ const MAKE = {
         p.setXYZ(i, (x / l) * q * r * lump, (Math.max(-0.8, Math.min(0.8, py * 1.1)) * 0.5 + 0.4) * tall * (1 + (lump - 1) * 0.8), (z / l) * q * r * lump);
       }
       g.computeVertexNormals();
-      s.add(g, "#e0a23c", { at: [0, h + y, 0], through: 0.5, tint: speckle("#e8a838", 0.34) });
+      s.add(g, "#e0a23c", { at: [0, h + y, 0], through: 0.5, tint: speckle("#e8a838", 0.34), made: "sponge" });
     }
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * 6.283;
-      s.tube(0.0055, 0.0055, 0.075, ["#d6503a", "#e8e0cc", "#4f8fb0"][i % 3], { at: [Math.cos(a) * 0.075, h + 0.335, Math.sin(a) * 0.075], turn: [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.1], gloss: 0.3 }, 7);
+      s.tube(0.0055, 0.0055, 0.075, ["#d6503a", "#e8e0cc", "#4f8fb0"][i % 3], { at: [Math.cos(a) * 0.075, h + 0.335, Math.sin(a) * 0.075], turn: [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.1], gloss: 0.3, made: "rubber" }, 7);
     }
   },
   rug({ art }, { w, d }) {
@@ -292,7 +312,7 @@ const MAKE = {
         const c = ["#8c2f24", "#2c4d63", "#bb8a3a", "#3d5a3c", "#d6c7a2", "#5c3350", "#a5542c", "#26343a"][Math.floor(seed() * 8)];
         if (roll < 0.08) {
           // A few lie on their sides.
-          for (let i = 0; i < 3; i++) s.block(0.21, 0.032, 0.16, ["#8c2f24", "#d6c7a2", "#2c4d63"][i], { at: [x + 0.12, y + 0.017 + i * 0.033, 0.02], turn: [0, seed() * 0.3 - 0.15, 0] }, 0.005);
+          for (let i = 0; i < 3; i++) s.block(0.21, 0.032, 0.16, ["#8c2f24", "#d6c7a2", "#2c4d63"][i], { made: "cloth", at: [x + 0.12, y + 0.017 + i * 0.033, 0.02], turn: [0, seed() * 0.3 - 0.15, 0] }, 0.005);
           x += 0.25;
           continue;
         }
@@ -304,7 +324,7 @@ const MAKE = {
         const tall = Math.min(top, 0.17 + seed() * 0.13);
         const deep = 0.14 + seed() * 0.06;
         const lean = seed() < 0.12 ? 0.16 : 0;
-        s.block(thick - 0.002, tall, deep, c, { at: [x + thick / 2 + lean * 0.06, y + tall / 2, 0.13 - deep / 2 + seed() * 0.02], turn: [0, 0, -lean], gloss: 0.2 }, 0.005);
+        s.block(thick - 0.002, tall, deep, c, { at: [x + thick / 2 + lean * 0.06, y + tall / 2, 0.13 - deep / 2 + seed() * 0.02], turn: [0, 0, -lean], gloss: 0.2, made: "cloth" }, 0.005);
         if (seed() < 0.6) s.block(thick - 0.001, 0.008, deep + 0.002, BRASS, { at: [x + thick / 2 + lean * 0.06, y + tall * 0.78, 0.13 - deep / 2 + 0.01], turn: [0, 0, -lean], gloss: 0.9 }, 0.001);
         x += thick + lean * 0.12;
       }
@@ -329,14 +349,14 @@ const MAKE = {
   gifts({ hard: s }) {
     for (const [w, h, d, x, y, z, a, c, r] of [[0.42, 0.26, 0.34, 0, 0, 0, 0.2, "#2f6f8c", "#e5b53c"], [0.28, 0.2, 0.26, 0.05, 0.26, 0.02, -0.3, "#c43f2e", "#efe5cc"], [0.24, 0.16, 0.2, -0.34, 0, 0.16, 0.7, "#e2a62f", "#2f5d3c"]]) {
       const at = [x, y + h / 2, z];
-      s.block(w, h, d, c, { at, turn: [0, a, 0], gloss: 0.35 }, 0.008).block(0.035, h + 0.006, d + 0.006, r, { at, turn: [0, a, 0], gloss: 0.6 }, 0.004).block(w + 0.006, h + 0.006, 0.035, r, { at, turn: [0, a, 0], gloss: 0.6 }, 0.004);
-      for (const k of [-1, 1]) s.ring(0.04, 0.009, r, { at: [x + Math.cos(a) * 0.035 * k, y + h + 0.03, z - Math.sin(a) * 0.035 * k], turn: [0.3, a + 0.4 * k, 0], size: [1, 0.75, 1.6], gloss: 0.6 }, 5, 14);
+      s.block(w, h, d, c, { at, turn: [0, a, 0], gloss: 0.35, made: "paper" }, 0.008).block(0.035, h + 0.006, d + 0.006, r, { at, turn: [0, a, 0], gloss: 0.6, made: "cloth" }, 0.004).block(w + 0.006, h + 0.006, 0.035, r, { at, turn: [0, a, 0], gloss: 0.6, made: "cloth" }, 0.004);
+      for (const k of [-1, 1]) s.ring(0.04, 0.009, r, { at: [x + Math.cos(a) * 0.035 * k, y + h + 0.03, z - Math.sin(a) * 0.035 * k], turn: [0.3, a + 0.4 * k, 0], size: [1, 0.75, 1.6], gloss: 0.6, made: "cloth" }, 5, 14);
     }
   },
   pendant({ hard: s }, { drop, tone = "#e0b45c" }) {
     s.tube(0.004, 0.004, drop, "#1a1512", { at: [0, -drop / 2, 0] }, 5).turned([[0.001, 0], [0.05, -0.004], [0.045, -0.03], [0.001, -0.035]], BRASS, { gloss: 0.8 }, 16);
     const shade = [[0.03, 0.02], [0.07, 0.0], [0.19, -0.09], [0.235, -0.19], [0.242, -0.2]];
-    s.turned(shade, tone, { at: [0, -drop, 0], through: 1, gloss: 0.45 }, 30).turned([...shade].reverse().map(([x, y]) => [Math.max(0.001, x - 0.006), y - 0.004]), "#f0e2c0", { at: [0, -drop, 0], through: 1 }, 30).ball(0.038, "#dfe3da", { at: [0, -drop - 0.08, 0], gloss: 0.9 }, 12, 10).ring(0.24, 0.006, BRASS, { at: [0, -drop - 0.198, 0], turn: FLAT, gloss: 1 }, 6, 34);
+    s.turned(shade, tone, { at: [0, -drop, 0], through: 1, gloss: 0.45, made: "china" }, 30).turned([...shade].reverse().map(([x, y]) => [Math.max(0.001, x - 0.006), y - 0.004]), "#f0e2c0", { at: [0, -drop, 0], through: 1, made: "china" }, 30).ball(0.038, "#dfe3da", { at: [0, -drop - 0.08, 0], gloss: 0.9 }, 12, 10).ring(0.24, 0.006, BRASS, { at: [0, -drop - 0.198, 0], turn: FLAT, gloss: 1 }, 6, 34);
   },
   portrait({ hard: s, art }) {
     frame(s, 1.02, 0.74, 0.07, "#a87a30");
@@ -378,17 +398,17 @@ const MAKE = {
     s.bent([[-0.31, 0.9, -0.22], [-0.31, 1.1, -0.22], [-0.31, 1.2, -0.15], [-0.31, 1.18, -0.06], [-0.31, 1.13, -0.05]], 0.015, BRASS, { gloss: 1 }, 14, 8);
     for (const x of [-0.43, -0.19]) s.tube(0.012, 0.016, 0.07, BRASS, { at: [x, 0.94, -0.22], gloss: 1 }, 8).box(0.07, 0.012, 0.014, BRASS, { at: [x, 0.98, -0.22], gloss: 1 });
     // The stove.
-    s.block(0.64, 0.86, 0.6, "#e9e3d2", { at: [1.24, 0.45, 0], gloss: 0.75 }, 0.03).block(0.62, 0.02, 0.58, "#2b3032", { at: [1.24, 0.89, 0], gloss: 0.5 }).block(0.5, 0.4, 0.02, "#e9e3d2", { at: [1.24, 0.42, 0.305], gloss: 0.75 }, 0.01).block(0.34, 0.2, 0.01, "#101517", { at: [1.24, 0.44, 0.318], gloss: 1 }).tube(0.012, 0.012, 0.44, "#c9c6bb", { at: [1.24, 0.65, 0.345], turn: [0, 0, Math.PI / 2], gloss: 1 }, 8);
+    s.block(0.64, 0.86, 0.6, "#e9e3d2", { at: [1.24, 0.45, 0], gloss: 0.75, made: "enamel" }, 0.03).block(0.62, 0.02, 0.58, "#2b3032", { at: [1.24, 0.89, 0], gloss: 0.5 }).block(0.5, 0.4, 0.02, "#e9e3d2", { at: [1.24, 0.42, 0.305], gloss: 0.75, made: "enamel" }, 0.01).block(0.34, 0.2, 0.01, "#101517", { at: [1.24, 0.44, 0.318], gloss: 1 }).tube(0.012, 0.012, 0.44, "#c9c6bb", { at: [1.24, 0.65, 0.345], turn: [0, 0, Math.PI / 2], gloss: 1 }, 8);
     for (let i = 0; i < 4; i++) s.tube(0.024, 0.026, 0.024, "#20272a", { at: [1.05 + i * 0.125, 0.78, 0.312], turn: [Math.PI / 2, 0, 0], gloss: 0.6 }, 14);
     for (const [x, z] of box4(0.15, 0.13)) s.ring(0.08, 0.012, "#15191a", { at: [1.24 + x, 0.905, z], turn: FLAT }, 6, 18);
-    s.turned([[0.001, 0], [0.105, 0], [0.112, 0.02], [0.112, 0.15], [0.118, 0.155], [0.106, 0.155], [0.102, 0.02], [0.001, 0.014]], "#b8402c", { at: [1.09, 0.918, 0.13], gloss: 0.8 }, 26).turned([[0.001, 0.05], [0.012, 0.045], [0.016, 0.03], [0.06, 0.022], [0.116, 0]], "#b8402c", { at: [1.13, 1.075, 0.12], turn: [0.1, 0, -0.16], gloss: 0.8 }, 26);
+    s.turned([[0.001, 0], [0.105, 0], [0.112, 0.02], [0.112, 0.15], [0.118, 0.155], [0.106, 0.155], [0.102, 0.02], [0.001, 0.014]], "#b8402c", { at: [1.09, 0.918, 0.13], gloss: 0.8, made: "enamel" }, 26).turned([[0.001, 0.05], [0.012, 0.045], [0.016, 0.03], [0.06, 0.022], [0.116, 0]], "#b8402c", { at: [1.13, 1.075, 0.12], turn: [0.1, 0, -0.16], gloss: 0.8, made: "enamel" }, 26);
     for (const x of [-1, 1]) s.bent([[1.09 + x * 0.11, 1.04, 0.13], [1.09 + x * 0.155, 1.045, 0.13], [1.09 + x * 0.11, 1.0, 0.13]], 0.008, DARK, {}, 8, 5);
-    s.turned([[0.001, 0], [0.09, 0], [0.098, 0.03], [0.08, 0.12], [0.035, 0.155], [0.03, 0.165], [0.012, 0.17], [0.014, 0.19], [0.001, 0.195]], "#3f7fa0", { at: [1.39, 0.918, -0.13], gloss: 0.9 }, 24).bent([[1.31, 0.97, -0.13], [1.25, 1.0, -0.13], [1.23, 1.06, -0.13]], 0.014, "#3f7fa0", { gloss: 0.9 }, 8, 7).bent([[1.33, 1.05, -0.13], [1.33, 1.17, -0.13], [1.45, 1.17, -0.13], [1.45, 1.05, -0.13]], 0.008, DARK, {}, 12, 6);
+    s.turned([[0.001, 0], [0.09, 0], [0.098, 0.03], [0.08, 0.12], [0.035, 0.155], [0.03, 0.165], [0.012, 0.17], [0.014, 0.19], [0.001, 0.195]], "#3f7fa0", { at: [1.39, 0.918, -0.13], gloss: 0.9, made: "enamel" }, 24).bent([[1.31, 0.97, -0.13], [1.25, 1.0, -0.13], [1.23, 1.06, -0.13]], 0.014, "#3f7fa0", { gloss: 0.9 }, 8, 7).bent([[1.33, 1.05, -0.13], [1.33, 1.17, -0.13], [1.45, 1.17, -0.13], [1.45, 1.05, -0.13]], 0.008, DARK, {}, 12, 6);
     // Bread box, jars, a bowl.
     s.block(0.36, 0.2, 0.24, "#d8c9a0", { at: [-1.34, 1.0, -0.1], gloss: 0.4 }, 0.06).tube(0.006, 0.006, 0.12, DARK, { at: [-1.34, 1.0, 0.03], turn: [0, 0, Math.PI / 2] }, 6);
     [0.075, 0.066, 0.058].forEach((r, i) => s.tube(r, r, 0.12 + 0.05 * (2 - i), CREAM, { at: [-0.98 + i * 0.16, 0.96 + 0.025 * (2 - i), -0.18], gloss: 0.7 }, 18).tube(r * 1.05, r * 1.05, 0.02, "#a5542c", { at: [-0.98 + i * 0.16, 1.03 + 0.05 * (2 - i), -0.18], gloss: 0.4 }, 18));
     s.turned([[0.001, 0], [0.05, 0], [0.1, 0.05], [0.13, 0.09], [0.124, 0.09], [0.09, 0.05], [0.001, 0.012]], "#e4dcc4", { at: [0.42, 0.9, 0.05], gloss: 0.8 }, 24);
-    for (let i = 0; i < 5; i++) s.ball(0.036, ["#c9482f", "#d98f2f", "#8f9f3f"][i % 3], { at: [0.42 + Math.cos(i * 1.3) * 0.045, 0.965 + (i > 3 ? 0.05 : 0), 0.05 + Math.sin(i * 1.3) * 0.045], gloss: 0.4 }, 12, 9);
+    for (let i = 0; i < 5; i++) s.ball(0.036, ["#c9482f", "#d98f2f", "#8f9f3f"][i % 3], { at: [0.42 + Math.cos(i * 1.3) * 0.045, 0.965 + (i > 3 ? 0.05 : 0), 0.05 + Math.sin(i * 1.3) * 0.045], gloss: 0.4, made: "flesh" }, 12, 9);
     s.block(0.3, 0.02, 0.2, "#c79a5c", { at: [0.72, 0.91, 0.1], turn: [0, 0.3, 0] }).block(0.16, 0.003, 0.03, "#d0cdc4", { at: [0.72, 0.923, 0.1], turn: [0, 0.9, 0], gloss: 1 }, 0.001).tube(0.01, 0.012, 0.1, DARK, { at: [0.64, 0.93, 0.18], turn: [0, 0.9, Math.PI / 2] }, 7);
     void seed;
   },
@@ -411,7 +431,7 @@ const MAKE = {
   },
   fridge({ hard: s, art }) {
     const c = "#dfe3d2";
-    s.block(0.64, 1.52, 0.6, c, { at: [0, 0.84, -0.02], gloss: 0.8 }, 0.085).block(0.6, 1.4, 0.05, c, { at: [0, 0.85, 0.3], gloss: 0.8 }, 0.07).block(0.05, 0.2, 0.05, "#c9c6bb", { at: [-0.22, 1.02, 0.34], gloss: 1 }, 0.02).block(0.2, 0.04, 0.012, "#b8372a", { at: [0.06, 1.42, 0.328], gloss: 0.8 });
+    s.block(0.64, 1.52, 0.6, c, { at: [0, 0.84, -0.02], gloss: 0.8, made: "enamel" }, 0.085).block(0.6, 1.4, 0.05, c, { at: [0, 0.85, 0.3], gloss: 0.8, made: "enamel" }, 0.07).block(0.05, 0.2, 0.05, "#c9c6bb", { at: [-0.22, 1.02, 0.34], gloss: 1 }, 0.02).block(0.2, 0.04, 0.012, "#b8372a", { at: [0.06, 1.42, 0.328], gloss: 0.8 });
     for (const [x, z] of box4(0.24, 0.22)) s.tube(0.022, 0.018, 0.09, IRON, { at: [x, 0.045, z] }, 8);
     art.put("paper3", 0.2, 0.16, { at: [0.08, 1.14, 0.3275], turn: [0, 0, -0.06] });
     s.tube(0.014, 0.014, 0.012, RED, { at: [0.08, 1.205, 0.332], turn: [Math.PI / 2, 0, 0], gloss: 0.8 }, 12);
@@ -459,10 +479,10 @@ const MAKE = {
     coat(-0.36, "#2b3a4a", 0.98, 0.155, false);
     coat(-0.02, "#a43a2a", 0.86, 0.14, false);
     coat(0.31, "#e6b02c", 0.56, 0.115, true);
-    s.turned([[0.001, 0.11], [0.06, 0.105], [0.082, 0.05], [0.085, 0.01], [0.15, 0.0], [0.152, -0.008], [0.001, -0.004]], "#4a3a2c", { at: [-0.36, 0.1, 0.12], turn: [0.34, 0, 0.12] }, 22);
+    s.turned([[0.001, 0.11], [0.06, 0.105], [0.082, 0.05], [0.085, 0.01], [0.15, 0.0], [0.152, -0.008], [0.001, -0.004]], "#4a3a2c", { at: [-0.36, 0.1, 0.12], turn: [0.34, 0, 0.12], made: "cloth" }, 22);
   },
   shoes({ hard: s }) {
-    const boot = (x, z, k, tone, a) => s.tube(0.042 * k, 0.045 * k, 0.24 * k, tone, { at: [x, 0.15 * k, z - 0.03 * k], turn: [0, a, 0], gloss: 0.55 }, 12, true).tube(0.036 * k, 0.04 * k, 0.22 * k, "#1c1a18", { at: [x, 0.155 * k, z - 0.03 * k] }, 10).add(new THREE.SphereGeometry(0.052 * k, 12, 8), tone, { at: [x + Math.sin(a) * 0.03 * k, 0.034 * k, z + 0.022 * k], turn: [0, a, 0], size: [0.92, 0.72, 2.0], gloss: 0.55 });
+    const boot = (x, z, k, tone, a) => s.tube(0.042 * k, 0.045 * k, 0.24 * k, tone, { at: [x, 0.15 * k, z - 0.03 * k], turn: [0, a, 0], gloss: 0.55, made: "rubber" }, 12, true).tube(0.036 * k, 0.04 * k, 0.22 * k, "#1c1a18", { at: [x, 0.155 * k, z - 0.03 * k], made: "cloth" }, 10).add(new THREE.SphereGeometry(0.052 * k, 12, 8), tone, { at: [x + Math.sin(a) * 0.03 * k, 0.034 * k, z + 0.022 * k], turn: [0, a, 0], size: [0.92, 0.72, 2.0], gloss: 0.55, made: "rubber" });
     [[-0.4, 1.12, "#23303a"], [-0.02, 1, "#7a2c22"], [0.3, 0.68, "#e6b02c"]].forEach(([x, k, tone], i) => (boot(x - 0.06 * k, 0.02, k, tone, 0.1 - i * 0.1), boot(x + 0.06 * k, 0.0 + i * 0.02, k, tone, -0.12)));
   },
   phone({ hard: s }) {
@@ -495,7 +515,7 @@ const MAKE = {
     for (let i = 0; i < steps; i++) {
       const [y, z] = [(i + 1) * rise, z0 + i * run];
       s.block(wide, 0.032, run + 0.03, HONEY, { ...o, at: [mid, y - 0.016, z + run / 2 - 0.012] }, 0.01).box(wide - 0.02, rise - 0.03, 0.014, CREAM, { at: [mid, y - rise / 2 - 0.016, z + 0.01] });
-      s.block(wide * 0.62, 0.008, run + 0.034, carpet, { at: [mid, y + 0.002, z + run / 2 - 0.013] }, 0.003).box(wide * 0.62, rise - 0.02, 0.008, carpet, { at: [mid, y - rise / 2, z - 0.001] });
+      s.block(wide * 0.62, 0.008, run + 0.034, carpet, { at: [mid, y + 0.002, z + run / 2 - 0.013], made: "cloth" }, 0.003).box(wide * 0.62, rise - 0.02, 0.008, carpet, { at: [mid, y - rise / 2, z - 0.001], made: "cloth" });
       s.tube(0.0055, 0.0055, wide * 0.68, BRASS, { at: [mid, y - rise + 0.012, z - 0.008], turn: [0, 0, Math.PI / 2], gloss: 1 }, 6);
       for (const k of [0.25, 0.75]) s.turned([[0.012, 0], [0.012, 0.1], [0.018, 0.2], [0.009, 0.42], [0.011, 0.84 + rise * (k - 0.25)]], CREAM, { at: [x1 - 0.035, y, z + run * k], gloss: 0.3 }, 6);
     }
@@ -524,11 +544,11 @@ const MAKE = {
   },
   hamper({ hard: s }) {
     const [a, b] = ["#c9a468", "#8f6a36"].map((hex) => new THREE.Color(hex).toArray());
-    s.add(net(36, 14, (u, v) => { const r = 0.18 + v * 0.03 + 0.006 * Math.sin(u * 113 + Math.floor(v * 14) * 3.14); return [Math.cos(u * 6.2832) * r, v * 0.48, -Math.sin(u * 6.2832) * r]; }), "#c9a468", { tint: (v) => (Math.floor(v.y / 0.034) % 2 ? a : b), through: 0.2 });
-    s.ring(0.21, 0.014, "#8f6a36", { at: [0, 0.485, 0], turn: FLAT }, 7, 28).pillow(0.36, 0.34, 0.2, "#d8d3c2", { at: [0, 0.46, 0], turn: FLAT }).pillow(0.2, 0.3, 0.08, "#5a7f9c", { at: [0.1, 0.52, 0.06], turn: [-1.2, 0.3, 0.6] });
+    s.add(net(36, 14, (u, v) => { const r = 0.18 + v * 0.03 + 0.006 * Math.sin(u * 113 + Math.floor(v * 14) * 3.14); return [Math.cos(u * 6.2832) * r, v * 0.48, -Math.sin(u * 6.2832) * r]; }), "#c9a468", { tint: (v) => (Math.floor(v.y / 0.034) % 2 ? a : b), through: 0.2, made: "wicker" });
+    s.ring(0.21, 0.014, "#8f6a36", { at: [0, 0.485, 0], turn: FLAT, made: "wicker" }, 7, 28).pillow(0.36, 0.34, 0.2, "#d8d3c2", { at: [0, 0.46, 0], turn: FLAT, made: "cloth" }).pillow(0.2, 0.3, 0.08, "#5a7f9c", { at: [0.1, 0.52, 0.06], turn: [-1.2, 0.3, 0.6], made: "cloth" });
   },
   tub({ hard: s }) {
-    const o = { gloss: 0.9, size: [1.83, 1, 0.81] };
+    const o = { gloss: 0.9, size: [1.83, 1, 0.81], made: "enamel" };
     s.turned([[0.001, 0.1], [0.18, 0.1], [0.36, 0.18], [0.435, 0.4], [0.445, 0.53], [0.47, 0.545], [0.47, 0.565], [0.45, 0.572]], "#3f7d8c", o, 44).turned([[0.45, 0.572], [0.425, 0.55], [0.4, 0.38], [0.33, 0.22], [0.2, 0.16], [0.001, 0.155]], "#eee9da", o, 44);
     for (const [x, z] of box4(0.52, 0.2)) s.bent([[x * 0.9, 0.2, z * 0.9], [x * 1.12, 0.13, z * 1.2], [x * 1.06, 0.04, z * 1.16], [x * 1.16, 0.015, z * 1.3]], 0.024, BRASS, { gloss: 1 }, 10, 8).ball(0.03, BRASS, { at: [x * 1.16, 0.022, z * 1.32], gloss: 1 }, 10, 8);
     s.bent([[0.8, 0, -0.24], [0.8, 0.6, -0.24], [0.76, 0.74, -0.2], [0.64, 0.75, -0.14], [0.62, 0.7, -0.13]], 0.014, BRASS, { gloss: 1 }, 18, 8).bent([[0.8, 0.0, -0.1], [0.8, 0.6, -0.12], [0.77, 0.72, -0.16]], 0.011, BRASS, { gloss: 1 }, 14, 7);
@@ -632,8 +652,8 @@ const MAKE = {
     // A tin whale spout, a ring stack, a row of picture books.
     [0.075, 0.063, 0.051, 0.039].forEach((r, i) => s.ring(r, 0.017, tones[i], { at: [0.42, 0.4 + i * 0.032, 0.03], turn: FLAT, gloss: 0.6 }, 9, 22));
     s.tube(0.008, 0.008, 0.2, HONEY, { at: [0.42, 0.47, 0.03] }, 7).ball(0.02, RED, { at: [0.42, 0.57, 0.03], gloss: 0.5 }, 10, 8);
-    for (let i = 0; i < 9; i++) s.block(0.016, 0.19 + roll() * 0.06, 0.17, tones[(i * 3) % 5], { at: [-0.18 + i * 0.022, 0.49, 0.03], gloss: 0.3 }, 0.004);
-    for (let i = 0; i < 8; i++) s.block(0.016, 0.2 + roll() * 0.05, 0.17, tones[(i * 2 + 1) % 5], { at: [0.27 + i * 0.026, 0.14, 0.03], turn: [0, 0, i === 7 ? -0.2 : 0], gloss: 0.3 }, 0.004);
+    for (let i = 0; i < 9; i++) s.block(0.016, 0.19 + roll() * 0.06, 0.17, tones[(i * 3) % 5], { at: [-0.18 + i * 0.022, 0.49, 0.03], gloss: 0.3, made: "cloth" }, 0.004);
+    for (let i = 0; i < 8; i++) s.block(0.016, 0.2 + roll() * 0.05, 0.17, tones[(i * 2 + 1) % 5], { at: [0.27 + i * 0.026, 0.14, 0.03], turn: [0, 0, i === 7 ? -0.2 : 0], gloss: 0.3, made: "cloth" }, 0.004);
     // A wooden boat.
     s.pushed([[-0.15, 0.03], [-0.11, 0], [0.1, 0], [0.17, 0.05], [0.14, 0.055], [-0.14, 0.05]], 0.09, "#b8432c", { at: [0.32, 0.722, 0.02], turn: [0, 1.3, 0], gloss: 0.5 }, 0.012).tube(0.005, 0.005, 0.24, HONEY, { at: [0.32, 0.89, 0.02] }, 6);
     s.add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0.008, 0), new THREE.Vector2(0.12, 0.01), new THREE.Vector2(0.008, 0.2)])), CREAM, { at: [0.32, 0.8, 0.02], turn: [0, 0.2, 0], through: 1 }).add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0.008, 0), new THREE.Vector2(0.008, 0.2), new THREE.Vector2(0.12, 0.01)])), CREAM, { at: [0.32, 0.8, 0.02], turn: [0, 0.2, 0], through: 1 });
@@ -697,18 +717,18 @@ const MAKE = {
         const w = wide * Math.sin(Math.min(1, v * 1.4 + 0.25) * 1.9) * (1 - v ** 6);
         const turn = a + v * 1.7;
         return [ox + Math.cos(a) * out + Math.sin(turn) * (u - 0.5) * 2 * w, v * tall, oz + Math.sin(a) * out - Math.cos(turn) * (u - 0.5) * 2 * w];
-      }), i % 3 ? "#4f6d2a" : "#7c7a2c", { through: 1, gloss: 0.3, sway: (x, y) => y * 0.16 });
+      }), i % 3 ? "#4f6d2a" : "#7c7a2c", { through: 1, gloss: 0.3, made: "leaf", sway: (x, y) => y * 0.16 });
     }
   },
   anemone({ soft }, { seed: s0 }, seed) {
     const [tone, tip] = [["#c94f6a", "#f3c7b0"], ["#d98a32", "#f6e3b0"], ["#7a5bb0", "#d5c4ee"], ["#5fa08a", "#e4f0c8"]][Math.floor(s0 * 4)].map((hex) => new THREE.Color(hex).toArray());
-    soft.turned([[0.001, 0.07], [0.05, 0.075], [0.062, 0.05], [0.05, 0.02], [0.066, 0]], tone, { through: 0.4 }, 16);
+    soft.turned([[0.001, 0.07], [0.05, 0.075], [0.062, 0.05], [0.05, 0.02], [0.066, 0]], tone, { through: 0.4, made: "flesh" }, 16);
     for (let i = 0; i < 40; i++) {
       const a = i * 2.4;
       const r = Math.sqrt(i / 40) * 0.056;
       const out = 0.03 + r * 2.1 + seed() * 0.02;
       const tall = 0.17 + seed() * 0.06 - r * 0.7;
-      soft.bent([[Math.cos(a) * r, 0.068, Math.sin(a) * r], [Math.cos(a) * (r + out * 0.55), 0.068 + tall * 0.6, Math.sin(a) * (r + out * 0.55)], [Math.cos(a) * (r + out), 0.068 + tall, Math.sin(a) * (r + out)]], 0.0062, "#ffffff", { through: 0.9, sway: (x, y) => Math.max(0, y - 0.06) * 0.22, tint: (v) => { const k = Math.min(1, Math.max(0, (v.y - 0.07) / 0.17)) ** 2; return tone.map((c, n) => c + (tip[n] - c) * k); } }, 6, 4);
+      soft.bent([[Math.cos(a) * r, 0.068, Math.sin(a) * r], [Math.cos(a) * (r + out * 0.55), 0.068 + tall * 0.6, Math.sin(a) * (r + out * 0.55)], [Math.cos(a) * (r + out), 0.068 + tall, Math.sin(a) * (r + out)]], 0.0062, "#ffffff", { through: 0.9, made: "flesh", sway: (x, y) => Math.max(0, y - 0.06) * 0.22, tint: (v) => { const k = Math.min(1, Math.max(0, (v.y - 0.07) / 0.17)) ** 2; return tone.map((c, n) => c + (tip[n] - c) * k); } }, 6, 4);
     }
   },
   coral({ hard: s }, { seed: s0 }, seed) {
@@ -716,7 +736,7 @@ const MAKE = {
     const grow = (from, dir, long, r, level) => {
       const to = from.map((v, i) => v + dir[i] * long);
       const mid = from.map((v, i) => (v + to[i]) / 2 + (seed() - 0.5) * long * 0.22);
-      s.bent([from, mid, to], r, tone, { through: 0.25, gloss: 0.1 }, 4, 6).ball(r * 1.08, tone, { at: to, through: 0.3 }, 7, 5);
+      s.bent([from, mid, to], r, tone, { through: 0.25, gloss: 0.1, made: "crust" }, 4, 6).ball(r * 1.08, tone, { at: to, through: 0.3, made: "crust" }, 7, 5);
       if (level < 3) for (let i = 0; i < (level ? 2 : 4); i++) {
         const next = new THREE.Vector3(dir[0] + (seed() - 0.5) * 1.5, Math.max(0.25, dir[1] + seed() * 0.4), dir[2] + (seed() - 0.5) * 1.5).normalize();
         grow(i ? to : mid, next.toArray(), long * (0.66 + seed() * 0.2), r * 0.74, level + 1);
@@ -733,7 +753,7 @@ const MAKE = {
       const side = Math.min(1, (0.5 - Math.abs(u - 0.5)) * 5);
       const bumps = 0.78 + 0.2 * Math.sin(x * 7 + shift + z * 3.1) + 0.1 * Math.sin(z * 11 - x * 5 + shift);
       return [x, high * (1 - v) ** 1.6 * (3 - 2 * side) * side * side * bumps - 0.004, z];
-    }), [0.33, 0.32, 0.24], { gloss: 0 });
+    }), [0.33, 0.32, 0.24], { gloss: 0, made: "sand" });
   },
   star({ hard: s }, { seed: s0, tilt }) {
     const g = new THREE.SphereGeometry(1, 60, 9);
@@ -746,7 +766,7 @@ const MAKE = {
       p.setXYZ(i, Math.cos(a + tilt) * r * flat, Math.sin(a + tilt) * r * flat, Math.abs(y) * 0.022 * (1.2 - flat * 0.5));
     }
     g.computeVertexNormals();
-    s.add(g, ["#d8562f", "#c7483a", "#e0a03a", "#8c4f86"][Math.floor(s0 * 4)], { gloss: 0.15, tint: speckle(["#d8562f", "#c7483a", "#e0a03a", "#8c4f86"][Math.floor(s0 * 4)], 0.22) });
+    s.add(g, ["#d8562f", "#c7483a", "#e0a03a", "#8c4f86"][Math.floor(s0 * 4)], { gloss: 0.15, made: "crust", tint: speckle(["#d8562f", "#c7483a", "#e0a03a", "#8c4f86"][Math.floor(s0 * 4)], 0.22) });
   },
 };
 
@@ -801,7 +821,7 @@ function joinery(k, plan) {
 export function tinBox() {
   const [box, lid] = [new Thing(), new Thing()];
   const [w, h, d, wall] = [0.36, 0.14, 0.25, 0.008];
-  const tin = { gloss: 0.75 };
+  const tin = { gloss: 0.75, made: "enamel" };
   for (const x of [-1, 1]) box.block(wall, h, d, "#a8342a", { ...tin, at: [(x * (w - wall)) / 2, h / 2, 0] }, 0.003);
   for (const z of [-1, 1]) box.block(w, h, wall, "#a8342a", { ...tin, at: [0, h / 2, (z * (d - wall)) / 2] }, 0.003);
   box.block(w - 0.01, 0.008, d - 0.01, "#7a2620", { at: [0, 0.005, 0] }, 0.002).add(star5(0.05, 0.008), YELLOW, { at: [0, 0.065, 0.126], gloss: 0.8 });
@@ -812,6 +832,8 @@ export function tinBox() {
 
 export function furnish(plan) {
   const all = { hard: new Thing(), soft: new Thing(), art: new Pictures() };
+  // In these the dull parts are of cloth, everywhere else they are painted.
+  const wool = new Set(["party", "kidrug", "stool", "sofa", "lamp", "mat", "bed", "horse"]);
   const turn = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const v = new THREE.Vector3();
@@ -824,14 +846,14 @@ export function furnish(plan) {
       v.set(from.normal[i], from.normal[i + 1], from.normal[i + 2]).applyMatrix3(straight).normalize();
       into.normal.push(v.x, v.y, v.z);
     }
-    for (const name of ["color", "mat", "sway", "uv", "gloss"]) if (from[name]) for (const one of from[name]) into[name].push(one);
+    for (const name of ["color", "mat", "sway", "own", "uv", "gloss"]) if (from[name]) for (const one of from[name]) into[name].push(one);
     for (const i of from.index) into.index.push(first + i);
   };
   const tones = ["#b8432c", "#2f6f7e", "#d29a35", "#5f7f4a", "#8a4a26", "#7a3f4a"];
   let chairs = 0;
   plan.items.forEach((one, i) => {
     const seed = dice(((one.seed ?? (i * 0.6180339) % 1) * 0.98 + 0.01) % 1);
-    const kit = { hard: new Thing(), soft: new Thing(), art: new Pictures() };
+    const kit = { hard: new Thing(wool.has(one.kind) ? "cloth" : "paint"), soft: new Thing("cloth"), art: new Pictures() };
     const matrix = new THREE.Matrix4();
     const lift = new THREE.Matrix4();
     let { kind } = one;
@@ -855,7 +877,7 @@ export function furnish(plan) {
     position: new Float32Array(thing.position),
     normal: new Float32Array(thing.normal),
     index: new Uint32Array(thing.index),
-    ...(thing.uv ? { uv: new Float32Array(thing.uv), gloss: new Float32Array(thing.gloss) } : { color: new Float32Array(thing.color), mat: new Float32Array(thing.mat), sway: new Float32Array(thing.sway) }),
+    ...(thing.uv ? { uv: new Float32Array(thing.uv), gloss: new Float32Array(thing.gloss) } : { color: new Float32Array(thing.color), mat: new Float32Array(thing.mat), sway: new Float32Array(thing.sway), own: new Float32Array(thing.own) }),
   });
   return { hard: pack(all.hard), soft: pack(all.soft), art: pack(all.art) };
 }

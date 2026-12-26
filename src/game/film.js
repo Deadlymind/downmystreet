@@ -2,7 +2,7 @@
 import * as THREE from "../../vendor/three.module.min.js";
 import { floodAt, SEA, shared } from "../render/water.js";
 import { Boats, makeSpray } from "../world/evening.js";
-import { waveAt } from "../world/surface.js";
+import { waveAt } from "../world/waves.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** From 0 to 1 between two moments, soft at both ends. */
@@ -216,6 +216,8 @@ export class Film {
     level = mix(level, SEA, between(t, open - 0.2, open + 0.8));
     const front = t < HIT + 7;
     this.level = t < COME ? -2.5 : level;
+    // The height at which wet streets mirror the houses; the water itself takes over when it is here.
+    this.plane = mix(0.1, Math.max(0.12, this.level), between(t, HIT - 1.4, HIT));
     shared.uSea.value = this.level;
     shared.uFlood.value.set(this.wave.x, this.wave.z, spot.x * this.wave.x + spot.z * this.wave.z - ahead, front && t >= COME ? 1 : 0);
     this.spray.visible = front && t >= COME && ahead > -60;

@@ -1,6 +1,8 @@
 // The water itself: colours, the lamp and its shadow, and what light does on the way.
 // Every material in the game includes this, so everything sits in the same sea.
 import * as THREE from "../../vendor/three.module.min.js";
+import { lightGlsl, lights, skyMapGlsl } from "../real/light.js";
+import { photoGlsl, photos } from "../real/photo.js";
 
 export const SEA = 90;
 export const POINTS = 6;
@@ -54,6 +56,9 @@ export const shared = {
   // The clouds and stars have their own clock, so the years can race by.
   uSkyTime: { value: 0 },
   uHazy: { value: 0.0034 },
+  // Only the realistic look uses these.
+  ...photos,
+  ...lights,
 };
 
 /** The sea coming in. Needs uFlood, uSea and uNoise. */
@@ -172,6 +177,13 @@ vec3 duskSky(vec3 d){
   return c;
 }
 
+#ifdef REAL
+${skyMapGlsl}
+#define skyOf(d,soft) skyIn(d,soft)
+#else
+#define skyOf(d,soft) duskSky(d)
+#endif
+
 /** The colour of the open water from a point at height y, looking along dir. */
 vec3 openWater(vec3 dir,float y){
   float down=clamp((uSea-y)/uSea,0.,1.15);
@@ -190,7 +202,7 @@ vec3 submerge(vec3 color,vec3 pos){
   if(uUnder<.5){
     // Far things fade into the sky right behind them and stay a shade darker, so towers stand there as silhouettes.
     float up=max(v.y/max(d,.001),.02);
-    vec3 behind=duskSky(normalize(vec3(v.x,up*d,v.z)))*mix(1.,.7,smoothstep(.02,.09,up));
+    vec3 behind=skyOf(normalize(vec3(v.x,up*d,v.z)),2.5)*mix(1.,.7,smoothstep(.02,.09,up));
     return mix(color,behind,1.-exp(-d*uHazy));
   }
 #ifndef FILM
@@ -239,13 +251,20 @@ vec3 dusk(vec3 albedo,vec3 n,vec3 pos,float gloss){
   float night=nightly(); around1*=mix(vec3(1.),vec3(.34,.42,.58),night); warm=mix(warm,vec3(.17,.235,.33),night); from1=normalize(mix(from1,moonAt(),night));
   #endif
   vec3 c=albedo*(around1+warm*max(dot(n,from1),0.));
-  c+=duskSky(vec3(r.x,abs(r.y)+.02,r.z))*(rim*.7+.05)*(.2+gloss*.9);
+  c+=skyOf(vec3(r.x,abs(r.y)+.02,r.z),2.)*(rim*.7+.05)*(.2+gloss*.9);
   for(int i=0;i<POINTS;i++){ vec3 v=uPoint[i].xyz-pos; float d=length(v), reach=uPoint[i].w; if(d<reach){ float f=1.-d/reach; vec3 l=v/d; c+=uPointColor[i]*(albedo*(max(dot(n,l),0.)*.9+.1)+pow(max(dot(n,normalize(l+view)),0.),60.)*gloss)*f*f/(1.+d*d*.06); } }
   return c;
 }
 
+#ifdef REAL
+${photoGlsl}
+${lightGlsl}
+#endif
 /** All the light that reaches a surface, times its colour. */
 vec3 shine(vec3 albedo,vec3 n,vec3 pos,float gloss,float through){
+#ifdef REAL
+  return lit(albedo,n,n,pos,mix(.92,.24,gloss),0.,1.,through);
+#else
   if(uUnder<.5) return dusk(albedo,n,pos,gloss);
 #ifndef FILM
   vec3 view=normalize(uCam-pos);
@@ -272,6 +291,7 @@ vec3 shine(vec3 albedo,vec3 n,vec3 pos,float gloss,float through){
     if(r<reach){ float f=1.-r/reach; float nl=dot(n,v/r); sum+=uPointColor[i]*(albedo*(max(nl,0.)*.85+.15+max(-nl,0.)*through))*f*f/(1.+r*r*.09); }
   }
   return sum;
+#endif
 #endif
 }
 `;

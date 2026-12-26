@@ -18,10 +18,14 @@ function drawn(den, drawings) {
     const geometry = new THREE.BufferGeometry();
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     for (const [name, numbers, size] of attributes) geometry.setAttribute(name, new THREE.BufferAttribute(numbers, size));
+    geometry.userData.kind = den.kind;
     shapes.set(key, geometry);
   }
   return shapes.get(key);
 }
+
+/** How many metres each kind reaches around its own place. The traffic lights stand at every crossing of a town. */
+const WIDE = { post: 4, shopper: 6, window: 8, bones: 11, pump: 11, trip: 14, film: 16, books: 25, cows: 25, train: 85, lights: 999 };
 
 export class Wild {
   constructor(game) {
@@ -83,18 +87,20 @@ export class Wild {
     rig.picture.needsUpdate = true;
     const [first] = come;
     const stage = new THREE.Scene().add(first.mesh);
-    for (const material of [picture, shadow]) {
+    game.look.fit(...come.map((one) => one.mesh));
+    const skin = first.mesh.material;
+    for (const material of [skin, shadow]) {
       await rest();
       if (gone()) return;
       first.mesh.material = material;
-      await game.renderer.compileAsync(first.mesh, game.camera, stage);
+      await game.builder.build(first.mesh, stage);
     }
-    first.mesh.material = picture;
+    first.mesh.material = skin;
     for (const { extra } of come) {
       if (!extra) continue;
       await rest();
       if (gone()) return;
-      await game.renderer.compileAsync(extra, game.camera, stage);
+      await game.builder.build(extra, stage);
     }
     await rest();
     if (gone()) return;
@@ -110,6 +116,17 @@ export class Wild {
   }
   casters() {
     return this.list.map((one) => one.mesh);
+  }
+  /** Animals that nobody can see are not drawn, but they live on. */
+  cull(sight, eye) {
+    for (const { at, kind, mesh, extra } of this.list) {
+      const wide = WIDE[kind];
+      const seen = !sight || (at.distanceTo(eye) < 140 + wide && sight.sees(at.x, at.y, at.z, wide));
+      for (const part of extra ? [mesh, extra] : [mesh]) {
+        part.userData.mask ??= part.layers.mask;
+        part.layers.mask = seen ? part.userData.mask : 0;
+      }
+    }
   }
 
   /** How loud something is for the player, from 1 beside it to 0 at a distance. */

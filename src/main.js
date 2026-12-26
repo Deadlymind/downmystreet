@@ -228,7 +228,19 @@ async function begin() {
     say("");
   });
 
-  $("dive").addEventListener("click", () => game.dive());
+  // Down there everything has to be built first. Mostly that is done long before somebody wants to go.
+  $("dive").addEventListener("click", async () => {
+    const button = $("dive");
+    const { look, town } = game;
+    if (look.wanted && !look.deep) {
+      button.disabled = true;
+      button.textContent = "Filling the tanks";
+      await look.ready("dive");
+      button.disabled = false;
+      button.textContent = "Dive";
+    }
+    if (game.town === town && game.mode === "title") game.dive();
+  });
   const leave = () => {
     if (game.bottle) forgetLink();
     game.leave();
@@ -381,8 +393,23 @@ async function begin() {
     game.input.release();
     game.input.on = false;
     game.sound.ctx?.suspend().catch(() => {});
+    graphics();
     menu.showModal();
   };
+  // How much of the realistic look a computer can manage is measured, but everybody may decide for themselves.
+  const graphics = () => {
+    const { look } = game;
+    $("quality").options[0].textContent = look.sure ? "Automatic" : `Automatic, now ${["simple", "lighter", "realistic"][look.level]}`;
+    $("quality").value = look.sure ? look.level : "";
+  };
+  $("quality").addEventListener("change", async ({ target }) => {
+    const chosen = game.look.choose(target.value ? Number(target.value) : undefined);
+    // The first time this takes a few seconds, and the old picture stays until then.
+    if (game.look.turning) $("quality-note").textContent = game.builder.many ? "Getting ready" : "Getting ready. This browser needs about a minute.";
+    await chosen;
+    $("quality-note").textContent = "";
+    graphics();
+  });
   // Writing a message for a friend, and reading one.
   const write = $("write");
   const share = game.touch && !!navigator.share;

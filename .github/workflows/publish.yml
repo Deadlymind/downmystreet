@@ -41,7 +41,15 @@ jobs:
 
       - name: Pack the game
         run: |
-          tar -czf site.tar.gz index.html 404.html style.css icon.svg share.jpg fonts vendor src
+          mkdir site
+          cp -r index.html 404.html style.css icon.svg share.jpg fonts photos vendor src site
+          node tools/preload.mjs site
+          # A browser fetches a file again when its date has changed. The photos
+          # are large, so each gets a date that only changes with its content.
+          for file in site/photos/*; do
+            touch -d "@$((16#$(sha256sum "$file" | cut -c1-7)))" "$file"
+          done
+          tar -czf site.tar.gz -C site $(ls site)
           sha256sum site.tar.gz | cut -d' ' -f1 > site.sha256
 
       # The archive goes up before its checksum: the server reads the checksum

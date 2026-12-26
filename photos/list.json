@@ -1,0 +1,122 @@
+[
+ {
+  "name": "brick",
+  "file": "red_bricks_04",
+  "metres": 2.5,
+  "mean": [
+   0.1245,
+   0.049,
+   0.019
+  ]
+ },
+ {
+  "name": "plaster",
+  "file": "plaster_grey_04",
+  "metres": 1.5,
+  "mean": [
+   0.298,
+   0.2768,
+   0.2199
+  ]
+ },
+ {
+  "name": "stone",
+  "file": "medieval_blocks_03",
+  "metres": 2,
+  "mean": [
+   0.1877,
+   0.1465,
+   0.0995
+  ]
+ },
+ {
+  "name": "tiles",
+  "file": "roof_09",
+  "metres": 4,
+  "mean": [
+   0.2549,
+   0.1867,
+   0.1302
+  ]
+ },
+ {
+  "name": "wood",
+  "file": "old_planks_02",
+  "metres": 2,
+  "mean": [
+   0.1229,
+   0.0916,
+   0.0638
+  ]
+ },
+ {
+  "name": "asphalt",
+  "file": "asphalt_02",
+  "metres": 3,
+  "mean": [
+   0.1119,
+   0.1104,
+   0.0982
+  ]
+ },
+ {
+  "name": "cobble",
+  "file": "cobblestone_floor_08",
+  "metres": 2,
+  "mean": [
+   0.3019,
+   0.2752,
+   0.2309
+  ]
+ },
+ {
+  "name": "slabs",
+  "file": "concrete_pavement",
+  "metres": 1.8,
+  "mean": [
+   0.2146,
+   0.1757,
+   0.1348
+  ]
+ },
+ {
+  "name": "sand",
+  "file": "shell_floor_01",
+  "metres": 3,
+  "mean": [
+   0.2949,
+   0.2412,
+   0.183
+  ]
+ },
+ {
+  "name": "rust",
+  "file": "rusty_metal_04",
+  "metres": 2,
+  "mean": [
+   0.1052,
+   0.0726,
+   0.0559
+  ]
+ },
+ {
+  "name": "moss",
+  "file": "mossy_rock",
+  "metres": 3,
+  "mean": [
+   0.1643,
+   0.1557,
+   0.1022
+  ]
+ },
+ {
+  "name": "crust",
+  "file": "coral_fort_wall_02",
+  "metres": 1,
+  "mean": [
+   0.3534,
+   0.3013,
+   0.2153
+  ]
+ }
+]

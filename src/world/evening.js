@@ -3,7 +3,7 @@ import * as THREE from "../../vendor/three.module.min.js";
 import { floodGlsl, uniformsWith, waterGlsl } from "../render/water.js";
 import { solidMaterial } from "./materials.js";
 import { Shape } from "./shapes.js";
-import { waveAt } from "./surface.js";
+import { waveAt } from "./waves.js";
 
 /** Drops and mist that fly up where the first wave breaks. */
 export function makeSpray(count = 2600) {
@@ -77,11 +77,6 @@ function boat() {
   return s;
 }
 
-const rock = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  float s=shape.w*40., a=sin(uTime*.9+s)*.045, b=sin(uTime*1.25+s*1.7)*.06; p.y+=p.z*a+p.x*b; n=normalize(n+vec3(-b,0.,-a));
-}`;
-
 /** The boats that were ready that evening. Each is {x, z, turn}. */
 export class Boats {
   constructor(list) {
@@ -97,7 +92,7 @@ export class Boats {
     g.setAttribute("iPlace", this.place);
     g.setAttribute("iShape", new THREE.InstancedBufferAttribute(shape, 4));
     g.instanceCount = list.length;
-    const { picture, shadow } = solidMaterial({ many: true, move: rock, side: THREE.DoubleSide });
+    const { picture, shadow } = solidMaterial({ many: true, move: "rock", timber: true, side: THREE.DoubleSide });
     shadow.dispose();
     this.mesh = new THREE.Mesh(g, picture);
     this.mesh.frustumCulled = false;

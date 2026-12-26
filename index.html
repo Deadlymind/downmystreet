@@ -14,7 +14,7 @@
 <meta property="og:image" content="https://downmystreet.deadlymind.com/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A small submarine shines its lamp on a drowned church tower. A whale and her calf swim above it.">
+<meta property="og:image:alt" content="A small submarine shines its lamp on an old house at the bottom of the sea. Corals grow on its walls, and a whale swims above the roofs.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/alumni-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -81,8 +81,9 @@
     <div class="for-mouse"><dt>Lamp</dt><dd>F</dd></div>
     <div class="for-mouse for-house"><dt>Back to the boat</dt><dd>B</dd></div>
     <div class="for-mouse"><dt>Take a picture</dt><dd>P</dd></div>
+    <div><dt><label for="quality">Graphics</label></dt><dd><select id="quality"><option value="">Automatic</option><option value="2">Realistic</option><option value="1">Realistic, lighter</option><option value="0">Simple</option></select> <span id="quality-note" role="status"></span></dd></div>
   </dl>
-  <div class="row"><button id="go-on" class="enamel" type="button">Keep diving</button><button id="menu-animals" class="plain" type="button">Animals</button><button id="hush" class="plain" type="button" aria-pressed="false">Turn sound off</button><button id="leave" class="plain" type="button">Somewhere else</button></div>
+  <div class="row"><button id="go-on" class="enamel" type="button" autofocus>Keep diving</button><button id="menu-animals" class="plain" type="button">Animals</button><button id="hush" class="plain" type="button" aria-pressed="false">Turn sound off</button><button id="leave" class="plain" type="button">Somewhere else</button></div>
 </dialog>
 
 <dialog id="album" aria-labelledby="album-title">

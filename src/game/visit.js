@@ -26,6 +26,8 @@ const ROUND = 0.22;
 const SPEED = 1.35;
 /** How long the way to the front door takes, and the way through it. */
 const [NEAR, THROUGH] = [2.8, 3.1];
+/** How much the light of the lamp shows in open water. */
+const HAZE = 0.026;
 /** The windows of the Night Bus: how far behind its nose the first one is, how far apart they are, and how many. */
 const [FIRST, APART, PANES] = [6.7, 2.15, 12];
 /** Its eye is behind its nose too. How fast it swims past, and from how far it comes. */
@@ -88,6 +90,8 @@ export class Visit {
     rooms.tin.set(game.drawing ? 1 : 0);
     rooms.tin.paper.visible = false;
     game.pipe.room = game.beams;
+    // Real rooms are full of small things, so the water in them has to be clearer.
+    if (game.look.on) game.pipe.beam.uniforms.uHaze.value = HAZE * 0.5;
     game.pipe.lampCamera.layers.enable(2);
     here.uWaitColor.value.setRGB(1, 0.72, 0.4);
     here.uEvery.value = 0;
@@ -403,7 +407,7 @@ export class Visit {
     const to = rooms.toTown(this.spot.x, this.spot.y, this.spot.z).sub(at).normalize();
     this.aim.lerp(to, this.phase === "swim" ? ease(11, dt) : 1).normalize();
     // Gentler on near walls, like an eye.
-    const strong = this.power * 1.9 * (0.55 + 0.45 * Math.min(1, this.far / 2.4));
+    const strong = this.power * (game.look.on ? 2.4 : 1.9) * (0.55 + 0.45 * Math.min(1, this.far / 2.4));
     const { uLampPos, uLampDir, uLampColor, uLampCone, uLampFall } = shared;
     uLampPos.value.lerpVectors(sub.lampPoint, at, k);
     uLampDir.value.lerpVectors(this.boatAim, this.aim, k).normalize();
@@ -414,6 +418,7 @@ export class Visit {
     this.lens(pipe.lampCamera, k > 0.5 ? EYE : BOAT);
   }
   lens(camera, { fov, near, far }) {
+    here.uLens.value.set(near, far);
     if (camera.fov === fov) return;
     Object.assign(camera, { fov, near, far });
     camera.updateProjectionMatrix();
@@ -885,7 +890,8 @@ export class Visit {
     const { game, rooms, spot, ray, far, lampK: k } = this;
     const g = game.sub.group.position;
     const cabin = this.dark ? 0.15 : 1;
-    const back = this.power * k * 0.3 * (0.4 + 0.6 * Math.min(1, far / 2));
+    // The realistic look works this out by itself.
+    const back = (game.look.on ? 0 : this.power) * k * 0.3 * (0.4 + 0.6 * Math.min(1, far / 2));
     const p = rooms.toTown(spot.x - ray.x * 0.22, spot.y - ray.y * 0.22, spot.z - ray.z * 0.22, this.spare);
     set(0, p.x, p.y, p.z, 2.8, back, back * 0.7, back * 0.42);
     set(1, g.x, g.y + 1.7, g.z, 11 - 5.6 * k, 0.52 * cabin, 0.37 * cabin, 0.21 * cabin);
@@ -911,6 +917,7 @@ export class Visit {
     this.lens(pipe.lampCamera, BOAT);
     pipe.lampCamera.layers.set(1);
     pipe.room = null;
+    pipe.beam.uniforms.uHaze.value = HAZE;
     here.uWait.value[0].w = here.uWait.value[1].w = here.uAir.value = 0;
     game.snow.material.uniforms.uBox.value = 34;
     game.snow.visible = true;

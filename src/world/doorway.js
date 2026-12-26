@@ -52,10 +52,11 @@ export class FrontDoor {
 }
 
 /** The water in the small room, seen from both sides, with the painted stars in it. */
-const stillVertex = "varying vec3 vPos; void main(){ vec4 w=modelMatrix*vec4(position,1.); vPos=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }";
-const stillFragment = /* glsl */ `
+export const stillVertex = "varying vec3 vPos; void main(){ vec4 w=modelMatrix*vec4(position,1.); vPos=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }";
+/** `light` is what falls on a wall: vec3 onWall(colour, normal, place). */
+export const stillFragment = (light) => /* glsl */ `
 ${waterGlsl}
-${roomGlsl}
+${light}
 ${skyGlsl}
 uniform vec4 uPool, uRing; uniform vec3 uHeights; uniform vec2 uTurned; varying vec3 vPos;
 vec3 inTown(vec3 d){ return vec3(d.x*uHouse.z-d.z*uHouse.w,d.y,d.x*uHouse.w+d.z*uHouse.z); }
@@ -81,7 +82,7 @@ void main(){
     p=vec2(abs(m.x)>.5?at.z-uPool.z:at.x*uTurned.x-uTurned.y,at.y-uHeights.z); vec2 k=p/.34; float row=floor(k.y); k.x+=.5*mod(row,2.); float h=hash2(vec2(floor(k.x),row)+7.);
     color=mix(vec3(.025,.068,.29),vec3(.90,.71,.32),step(h,.72)*smoothstep(.02,-.02,star(fract(k)-.5,.11+.05*h))); if(p.y<1.02) color=p.y>1.?vec3(.72,.66,.50):color*.8+vec3(.03,.06,.09)*step(.5,fract(p.x*6.));
   }
-  vec3 seen=roomShine(color,inTown(m),inTown(at)+vec3(uHouse.x,0.,uHouse.y),0.,0.,1.)+vec3(.34,.95,.52)*glow*uCharge*.62;
+  vec3 seen=onWall(color,inTown(m),inTown(at)+vec3(uHouse.x,0.,uHouse.y))+vec3(.34,.95,.52)*glow*uCharge*.62;
   // Your lamp glitters on it.
   vec3 l=normalize(toHouse(uLampPos-vPos)); float spark=pow(max(dot(n*(under?-1.:1.),normalize(l-d)),0.),240.)*1.6;
   if(under){ gl_FragColor=vec4(submerge(seen*tint*vec3(.86,.97,.98)+uLampColor*spark*.25,vPos),1.); }
@@ -91,11 +92,13 @@ void main(){
 /** The pane that never broke. */
 const paneFragment = /* glsl */ `
 ${waterGlsl}
-uniform float uLevel, uBright; varying vec3 vPos;
+uniform float uLevel, uBright, uOlive; varying vec3 vPos;
 void main(){
   vec2 q=vec2(dot(vPos.xz-uHouse.xy,uHouse.zw),vPos.y); vec3 l; float away; vec3 d=normalize(vPos-uCam), n=vec3(-uHouse.w,0.,uHouse.z); vec4 g=noise4(q*23.), w=noise4(q*71.+7.); float level=q.y-uLevel;
   float green=smoothstep(.50,.76,g.g*.62+w.r*.38+smoothstep(.4,-1.4,level)*.13)*smoothstep(.10,-.06,level), line=smoothstep(.030,.0,abs(level-.01+.03*(w.b-.5))), a=min(.86,.05+.07*w.g+green*.66+line*.5);
-  float lamp=lampCone(vPos,l,away); vec3 c=mix(vec3(.10,.15,.10),vec3(.07,.15,.05),green)*(vec3(.12,.55,.60)*uDay*uBright+uLampColor*lampFade(away)*lamp*(.35+.65*abs(dot(n,l))));
+  // In the realistic look the slime on the glass is brown rather than green.
+  vec3 slime=mix(mix(vec3(.10,.15,.10),vec3(.07,.15,.05),green),mix(vec3(.10,.12,.09),vec3(.11,.10,.045),green),uOlive), day=mix(vec3(.12,.55,.60),vec3(.24,.44,.42),uOlive);
+  float lamp=lampCone(vPos,l,away); vec3 c=slime*(day*uDay*uBright+uLampColor*lampFade(away)*lamp*(.35+.65*abs(dot(n,l))));
   float f=.03+.97*pow(1.-abs(dot(d,n)),5.); gl_FragColor=vec4(c*a+openWater(vec3(0.,.2,0.),uCam.y)*f*.4+uLampColor*lamp*pow(max(dot(reflect(d,n),l),0.),600.)*.25,min(1.,a+f*.4));
 }`;
 
@@ -109,13 +112,15 @@ export class LastAir {
       ...flat,
       uniforms: uniformsWith({ ...here, uPool: { value: new THREE.Vector4(x0, x1, FRONT, size.deep.child) }, uHeights: { value: new THREE.Vector3(size.level, size.top, size.U) }, uTurned: { value: new THREE.Vector2(side, size.k) }, uRing: { value: this.ring } }),
       vertexShader: stillVertex,
-      fragmentShader: stillFragment,
+      fragmentShader: stillFragment(`${roomGlsl} vec3 onWall(vec3 c,vec3 n,vec3 p){ return roomShine(c,n,p,0.,0.,1.); }`),
     });
+    water.userData.room = "still";
     const plane = new THREE.PlaneGeometry(x1 - x0, size.deep.child - 0.13).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, size.level, (size.deep.child + 0.13) / 2);
     this.water = new THREE.Mesh(plane, water);
     this.water.renderOrder = 3;
     this.group = new THREE.Group().add(this.water);
     const glass = new THREE.ShaderMaterial({ ...flat, uniforms: uniformsWith(here), vertexShader: stillVertex, fragmentShader: paneFragment });
+    glass.userData.room = "keep";
     for (const { x, y, w, h } of whole) {
       const pane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, h - 0.06).translate(x, y, 0.105), glass);
       pane.renderOrder = 2;
@@ -196,6 +201,8 @@ export class Hose {
     g.setAttribute("aColor", this.color);
     g.setAttribute("aMat", new THREE.BufferAttribute(new Float32Array(count * 4), 4));
     g.setAttribute("aSway", new THREE.BufferAttribute(new Float32Array(count), 1));
+    // How far around it a corner is. How far along it is comes with the colour.
+    g.setAttribute("aOwn", new THREE.BufferAttribute(new Float32Array(count * 4).map((_, i) => (i % 4 === 1 ? ((i >> 2) % (sides + 1)) / sides : 0)), 4));
     const index = [];
     for (let j = 1; j < most; j++) for (let i = 1; i <= sides; i++) {
       const a = j * (sides + 1) + i;

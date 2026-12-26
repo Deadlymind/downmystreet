@@ -265,8 +265,10 @@ function raise(mesh, house, gate) {
       const [fx, fz] = at(box.hl * s, box.hw);
       const [gx, gz] = at(box.hl * s, 0);
       const wallMore = [NEVER, decay, high, 16 + (house.home ? 2 : 0)];
-      const e = mesh.corner(ex, eaves, ez, ux * s, 0, uz * s, 0, eaves, w, wallMore);
-      mesh.corner(fx, eaves, fz, ux * s, 0, uz * s, box.hw * 2, eaves, w, wallMore);
+      // The metres along a wall count in the same direction everywhere: to the right for somebody who stands inside.
+      const from = s > 0 ? 0 : box.hw * 2;
+      const e = mesh.corner(ex, eaves, ez, ux * s, 0, uz * s, from, eaves, w, wallMore);
+      mesh.corner(fx, eaves, fz, ux * s, 0, uz * s, box.hw * 2 - from, eaves, w, wallMore);
       mesh.corner(gx, high, gz, ux * s, 0, uz * s, box.hw, high, w, wallMore);
       mesh.triangle(e, e + 1, e + 2);
     }
@@ -327,12 +329,12 @@ function crown(mesh, house) {
       // The gables, with a round window.
       const wall = [part + 0.5, KIND.wall, hw * 2, floor];
       const more = [NEVER, decay, top, 48];
-      quad([at(hl * s, -hw, low), at(hl * s, hw, low), at(hl * s, 0, top)], [ux * s, 0, uz * s], [[0, low], [hw * 2, low], [hw, top]], wall, more);
+      quad([at(hl * s, -hw * s, low), at(hl * s, hw * s, low), at(hl * s, 0, top)], [ux * s, 0, uz * s], [[0, low], [hw * 2, low], [hw, top]], wall, more);
       if (lift > 0) {
         // The high walls of the nave, above the roofs of the aisles.
         const side = [part + hash(seed * 11 + s) * 0.999, KIND.wall, hl * 2, floor];
-        quad([at(-hl, hw * s, eaves), at(hl, hw * s, eaves), at(hl, hw * s, low), at(-hl, hw * s, low)], [-uz * s, 0, ux * s], [[0, 0], [hl * 2, 0], [hl * 2, lift], [0, lift]], side, [NEVER, decay, lift, 32]);
-        quad([at(hl * s, -hw, eaves), at(hl * s, hw, eaves), at(hl * s, hw, low), at(hl * s, -hw, low)], [ux * s, 0, uz * s], [[0, 0], [hw * 2, 0], [hw * 2, lift], [0, lift]], side, [NEVER, decay, lift, 32]);
+        quad([at(hl * s, hw * s, eaves), at(-hl * s, hw * s, eaves), at(-hl * s, hw * s, low), at(hl * s, hw * s, low)], [-uz * s, 0, ux * s], [[0, 0], [hl * 2, 0], [hl * 2, lift], [0, lift]], side, [NEVER, decay, lift, 32]);
+        quad([at(hl * s, -hw * s, eaves), at(hl * s, hw * s, eaves), at(hl * s, hw * s, low), at(hl * s, -hw * s, low)], [ux * s, 0, uz * s], [[0, 0], [hw * 2, 0], [hw * 2, lift], [0, lift]], side, [NEVER, decay, lift, 32]);
       }
     }
   });

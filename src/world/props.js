@@ -5,52 +5,6 @@ import { Shape } from "./shapes.js";
 
 const PAINT = [9, 0, 0]; // Marks car paint: the shader picks a colour for every car.
 
-const paint = /* glsl */ `
-uniform vec4 uLure;
-vec3 coat(float s){ float k=floor(s*8.); return k<1.?vec3(.46,.07,.05):k<2.?vec3(.62,.58,.50):k<3.?vec3(.09,.17,.32):k<4.?vec3(.42,.43,.44):k<5.?vec3(.10,.24,.19):k<6.?vec3(.62,.40,.08):k<7.?vec3(.08,.08,.09):vec3(.24,.40,.46); }
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  float s=shape.w; if(vColor.r>5.) vColor=coat(s);
-  float on=0.;
-  if(uAge>.5){
-    // Sunk in a little, never quite level. One of them may be awake.
-    on=step(distance(place.xz,uLure.xy),.05)*uLure.z;
-    float a=(fract(s*7.)-.5)*.13, b=(fract(s*13.)-.5)*.10; p.y+=p.x*a+p.z*b-.05-fract(s*3.)*.16;
-  } else {
-    // The water picks it up, carries it a little way and lets it go, nose first.
-    float h=flood(place.xz)-.5, most=1.6+fract(s*23.)*5., up=clamp(h,0.,most), under=max(h-most,0.); up=max(up-under*.5,0.); float k=smoothstep(0.,.5,up);
-    float pitch=k*(sin(uTime*1.3+s*40.)*.05+.08+min(under*.16,.75)), roll=k*sin(uTime*1.7+s*70.)*.08, yaw=k*(fract(s*11.)-.5)*1.7*smoothstep(0.,4.,h);
-    float c=cos(pitch), q=sin(pitch); p.yz=vec2(c*p.y-q*p.z,q*p.y+c*p.z); n.yz=vec2(c*n.y-q*n.z,q*n.y+c*n.z);
-    c=cos(roll); q=sin(roll); p.xy=vec2(c*p.x-q*p.y,q*p.x+c*p.y); n.xy=vec2(c*n.x-q*n.y,q*n.x+c*n.y);
-    c=cos(yaw); q=sin(yaw); p.xz=vec2(c*p.x+q*p.z,c*p.z-q*p.x); n.xz=vec2(c*n.x+q*n.z,c*n.z-q*n.x);
-    vec2 drift=uFlood.xy*k*min(h*.8,3.); c=cos(place.w); q=sin(place.w); p.xz+=vec2(c*drift.x-q*drift.y,q*drift.x+c*drift.y); p.y+=up;
-    // Every third one blinks and howls until its battery drowns.
-    on=step(-.3,h)*step(h,2.+fract(s*5.)*3.)*step(.62,fract(s*37.))*step(.5,fract(uTime*1.05+s*7.));
-  }
-  if(vMat.y>.5){ bool head=position.z>0.; if(on>0.) vColor=head?vec3(1.,.80,.50):vec3(1.,.07,.02); vMat.y=on*(head?7.:4.); }
-}`;
-const lean = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float a=(fract(shape.w*7.)-.5)*.055*uAge, b=(fract(shape.w*13.)-.5)*.05*uAge; if(fract(shape.w*31.)>.86) a*=5.; p.x+=a*p.y*(.4+p.y*.12); p.z+=b*p.y; }`;
-/** Street lamps: they burn on the evening the sea came, until the first wave has passed them. */
-const lampLean = `${lean.replace("void move", "void bend")}
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  bend(p,n,place,shape);
-  if(vMat.y>.5){ float b=uFlood.w>.5?past(place.xz):uSea*20.; float on=uAge>.1||b>15.?0.:b<1.?1.:step(.5,fract(sin(floor(uTime*14.)*12.9+shape.w*78.2)*43758.5)); if(on>0.) vColor=vec3(1.,.60,.25); vMat.y=on*8.; }
-}`;
-/** Trees, which the sea took: they stand only on that evening. */
-const leafy = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float h=p.y, t=uTime*.8+place.x*.2+place.z*.13, deep=max(flood(place.xz),0.); float push=.012+.02*smoothstep(0.,3.,deep); p.x+=sin(t+p.z*.5)*push*h; p.z+=cos(t*.83+p.x*.5)*push*h; vColor=aColor*(.72+.5*fract(shape.w*11.)); if(aMat.y<-.5) vColor=mix(vColor,vColor.gbr*vec3(1.4,.9,.7),fract(shape.w*7.)*.32); }`;
-const sway = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){
-  float h=position.y, t=uTime*.55+place.x*.11+place.z*.15+fract(shape.w*9.)*2.; float a=h*sqrt(h)*shape.y;
-  vec2 o=vec2(sin(t)*.15+sin(t*1.63+h*3.4)*.07,cos(t*.8+h*2.1)*.11)*a;
-  vec3 q=place.xyz+vec3(0.,p.y,0.); vec2 d=q.xz-uSubPos.xz; float r=length(vec3(d,(q.y-uSubPos.y)*.7)); o+=d/max(length(d),.2)*smoothstep(4.2,.6,r)*1.7*h;
-  float c=cos(place.w), s=sin(place.w); p.xz+=mat2(c,s,-s,c)*o; p.y-=dot(o,o)/max(shape.y,1.)*.35;
-  vColor=mix(aColor,aColor.gbr*vec3(1.2,.9,.5),fract(shape.w*5.)*.35)*(.55+.75*h);
-}`;
-const stay = /* glsl */ `void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ vColor=aColor*(.75+.5*fract(shape.w*11.)); }`;
-const coralColor = /* glsl */ `
-void move(inout vec3 p,inout vec3 n,vec4 place,vec4 shape){ float k=floor(shape.w*6.); vColor=(k<1.?vec3(.95,.34,.20):k<2.?vec3(.86,.22,.42):k<3.?vec3(.96,.62,.18):k<4.?vec3(.52,.26,.68):k<5.?vec3(.86,.78,.62):vec3(.30,.62,.50))*aColor; }`;
-
 function lamp() {
   const metal = "#3a4a44";
   return new Shape()
@@ -107,7 +61,7 @@ const vane = () => {
   return new Shape()
     .tube(0.028, 0.04, 1.5, "#3b3f3c", { gloss: 0.5, grow: 0.4, at: [0, 0.7, 0] }, 7)
     .ball(0.17, gold, { ...m, at: [0, 0.34, 0] }, 14, 9)
-    .pushed([[-0.5, 1.5], [-0.62, 1.82], [-0.46, 2.06], [-0.2, 1.98], [-0.14, 1.78], [0.06, 1.74], [0.17, 1.94], [0.23, 2.12], [0.33, 2.16], [0.43, 2.05], [0.56, 1.99], [0.43, 1.94], [0.42, 1.72], [0.3, 1.52], [0.05, 1.4], [-0.02, 1.32], [-0.1, 1.4], [-0.3, 1.45]], 0.07, gold, m, 0.018);
+    .pushed([[0.6, 1.98], [0.47, 2.045], [0.445, 2.1], [0.475, 2.17], [0.41, 2.145], [0.4, 2.23], [0.34, 2.165], [0.31, 2.25], [0.26, 2.16], [0.205, 2.2], [0.2, 2.1], [0.155, 2.0], [0.1, 1.88], [0.02, 1.8], [-0.08, 1.77], [-0.17, 1.8], [-0.24, 1.9], [-0.29, 2.03], [-0.37, 2.14], [-0.47, 2.2], [-0.58, 2.19], [-0.68, 2.11], [-0.73, 2.0], [-0.64, 2.03], [-0.585, 1.985], [-0.68, 1.93], [-0.745, 1.82], [-0.64, 1.87], [-0.57, 1.84], [-0.64, 1.75], [-0.67, 1.64], [-0.56, 1.71], [-0.48, 1.66], [-0.42, 1.56], [-0.32, 1.46], [-0.2, 1.39], [-0.06, 1.34], [-0.03, 1.3], [0.03, 1.3], [0.07, 1.35], [0.2, 1.42], [0.32, 1.54], [0.385, 1.68], [0.39, 1.8], [0.36, 1.88], [0.385, 1.84], [0.43, 1.83], [0.455, 1.88], [0.44, 1.94], [0.5, 1.955]], 0.07, gold, m, 0.018);
 };
 /** The crescent on a dome or a minaret. */
 const moon = () => {
@@ -314,11 +268,16 @@ function tuft() {
 
 /** Shows only the things near the player, from lists of many thousands. */
 export class Scatter {
-  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide, ground = false, leaf = false, plant = false, when = "" } = {}) {
+  constructor(shape, list, { move = "", radius = 110, most = 1200, cast = true, side = THREE.FrontSide, ground = false, leaf = false, plant = false, green = "", car = "", timber = false, when = "", from = 0 } = {}) {
     this.list = list;
     this.plant = plant;
     this.when = when;
     this.radius = radius;
+    /** Which part of them is drawn. The nearest ones come first. */
+    this.part = 1;
+    /** Knows what can be seen. Without it everything near is drawn. */
+    this.sight = null;
+    this.from = from;
     this.most = Math.min(most, Math.max(1, list.length / 8));
     const base = shape.geometry();
     const g = new THREE.InstancedBufferGeometry();
@@ -329,9 +288,12 @@ export class Scatter {
     g.setAttribute("iPlace", this.place);
     g.setAttribute("iShape", this.shape);
     g.instanceCount = 0;
-    const { picture, shadow } = solidMaterial({ many: true, move, side, fade: true, ground, leaf });
+    const { picture, shadow } = solidMaterial({ many: true, move, side, fade: true, ground, leaf, green: !!green, car: !!car, timber });
     this.mesh = new THREE.Mesh(g, picture);
     this.mesh.userData.shadow = shadow;
+    this.mesh.userData.plant = plant;
+    this.mesh.userData.green = green;
+    this.mesh.userData.car = car;
     this.mesh.frustumCulled = false;
     if (cast) this.mesh.layers.enable(1);
     this.cells = new Map();
@@ -353,10 +315,11 @@ export class Scatter {
       for (let j = cj - r; j <= cj + r; j++)
         for (const at of this.cells.get(`${i},${j}`) ?? []) {
           const far = (list[at] - x) ** 2 + (list[at + 2] - z) ** 2;
-          if (far < this.radius ** 2) near.push([far, at]);
+          if (far < this.radius ** 2 && far >= this.from ** 2 && (!this.sight || this.sight.sees(list[at], list[at + 1] + list[at + 5] / 2, list[at + 2], list[at + 5] / 2 + 1.5))) near.push([far, at]);
         }
-    if (near.length > this.most) near.sort((a, b) => a[0] - b[0]);
-    const count = Math.min(this.most, near.length);
+    const most = Math.ceil(this.most * this.part);
+    if (near.length > most) near.sort((a, b) => a[0] - b[0]);
+    const count = Math.min(most, near.length);
     const a = this.place.array;
     const b = this.shape.array;
     for (let k = 0; k < count; k++) {
@@ -386,24 +349,27 @@ export function makeLoose(loose, amount = 1) {
   const two = THREE.DoubleSide;
   const ground = true;
   return [
-    new Scatter(lamp(), loose.lamps, { move: lampLean, radius: 130, most: 220, ground }),
-    new Scatter(car(), loose.cars, { move: paint, radius: 105, most: 130, ground }),
-    new Scatter(bus("#0b0f0e", 0), loose.buses, { move: paint, radius: 140, most: 8, ground }),
-    new Scatter(bin(), loose.bins, { move: lean, radius: 60, most: 60, ground }),
-    new Scatter(post(), loose.posts, { move: stay, radius: 70, most: 20, ground }),
-    new Scatter(bike(), loose.bikes, { move: lean, radius: 50, most: 70, ground }),
-    new Scatter(stop(), loose.stops, { move: lean, radius: 80, most: 30, ground }),
-    new Scatter(chimney(), loose.chimneys, { move: stay, radius: 120, most: 260 }),
-    new Scatter(vent(), loose.vents, { move: stay, radius: 120, most: 500 }),
-    new Scatter(tank(), loose.tanks, { move: lean, radius: 150, most: 60 }),
-    new Scatter(vane(), loose.vanes, { move: stay, radius: 170, most: 16 }),
-    new Scatter(moon(), loose.moons, { move: stay, radius: 170, most: 40 }),
-    new Scatter(rock(), loose.rubble, { move: stay, radius: 80, most: 500, when: "later" }),
-    new Scatter(coral(), loose.coral, { move: coralColor, radius: 46, most: Math.round(130 * amount), when: "later" }),
-    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: sway, radius: 52, most: Math.round(700 * amount), side: two, cast: false, plant: true, when: "later" }),
-    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: sway, radius: 84, most: Math.round(620 * amount), side: two, plant: true, when: "later" }),
-    new Scatter(tree(), loose.trees, { move: leafy, radius: 170, most: Math.round(230 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
-    new Scatter(bush(), loose.bushes, { move: leafy, radius: 90, most: Math.round(160 * amount), side: two, cast: false, ground, leaf: true, when: "then" }),
-    new Scatter(tuft(), loose.tufts, { move: leafy, radius: 26, most: Math.round(3600 * amount), side: two, cast: false, ground, when: "then" }),
+    new Scatter(lamp(), loose.lamps, { move: "lamp", radius: 130, most: 220, ground }),
+    new Scatter(car(), loose.cars, { move: "paint", radius: 26, most: 24, ground, car: "near" }),
+    new Scatter(bus("#0b0f0e", 0), loose.buses, { move: "paint", radius: 140, most: 8, ground, car: "bus" }),
+    new Scatter(bin(), loose.bins, { move: "lean", radius: 60, most: 60, ground }),
+    new Scatter(post(), loose.posts, { move: "stay", radius: 70, most: 20, ground }),
+    new Scatter(bike(), loose.bikes, { move: "lean", radius: 50, most: 70, ground }),
+    new Scatter(stop(), loose.stops, { move: "lean", radius: 80, most: 30, ground }),
+    new Scatter(chimney(), loose.chimneys, { move: "stay", radius: 120, most: 260 }),
+    new Scatter(vent(), loose.vents, { move: "stay", radius: 120, most: 500 }),
+    new Scatter(tank(), loose.tanks, { move: "lean", radius: 150, most: 60, timber: true }),
+    new Scatter(vane(), loose.vanes, { move: "stay", radius: 170, most: 16 }),
+    new Scatter(moon(), loose.moons, { move: "stay", radius: 170, most: 40 }),
+    new Scatter(rock(), loose.rubble, { move: "stay", radius: 80, most: 500, when: "later" }),
+    new Scatter(coral(), loose.coral, { move: "coral", radius: 46, most: Math.round(130 * amount), when: "later" }),
+    new Scatter(kelp(), pick(loose.kelp, (h) => h < 2.7), { move: "sway", radius: 52, most: Math.round(700 * amount), side: two, cast: false, plant: "low", when: "later" }),
+    new Scatter(tallKelp(), pick(loose.kelp, (h, seed) => h >= 2.7 && seed < 0.62), { move: "sway", radius: 84, most: Math.round(620 * amount), side: two, plant: "tall", when: "later" }),
+    new Scatter(tree(), loose.trees, { move: "leafy", radius: 40, most: Math.round(60 * amount), side: two, cast: false, ground, leaf: true, green: "tree", when: "then" }),
+    new Scatter(bush(), loose.bushes, { move: "leafy", radius: 90, most: Math.round(160 * amount), side: two, cast: false, ground, leaf: true, green: "bush", when: "then" }),
+    new Scatter(tuft(), loose.tufts, { move: "leafy", radius: 26, most: Math.round(3600 * amount), side: two, cast: false, ground, green: "tuft", when: "then" }),
+    // Things that stand further away are simpler. Trees there have fewer leaves, but larger ones.
+    new Scatter(car(), loose.cars, { move: "paint", from: 26, radius: 105, most: 120, ground, car: "far" }),
+    new Scatter(tree(), loose.trees, { move: "leafy", from: 40, radius: 170, most: Math.round(200 * amount), side: two, cast: false, ground, leaf: true, green: "far tree", when: "then" }),
   ];
 }

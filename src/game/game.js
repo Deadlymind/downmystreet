@@ -1,6 +1,7 @@
 // The game: from the evening above, down to your street, and home again with a full basket.
 import * as THREE from "../../vendor/three.module.min.js";
 import { inside } from "../map/shape.js";
+import { Builder } from "../render/builder.js";
 import { Pipeline } from "../render/pipeline.js";
 import { roomBeams } from "../render/roomlight.js";
 import { makeBackdrop, makeCaustic, makeNoise, SEA, shared } from "../render/water.js";
@@ -14,8 +15,10 @@ import { filmHouses, houseMaterials, sandMaterial, streetMaterial } from "../wor
 import { makeLoose } from "../world/props.js";
 import { Signs } from "../world/signs.js";
 import { Submarine } from "../world/sub.js";
-import { makeOcean, ROOMS, Surface, waveAt } from "../world/surface.js";
+import { makeOcean, ROOMS, Surface } from "../world/surface.js";
+import { waveAt } from "../world/waves.js";
 import { TownView } from "../world/town-view.js";
+import { Look } from "../real/look.js";
 import { Wild } from "../wild/wild.js";
 import { known, print, stick } from "./album.js";
 import { Solid } from "./collide.js";
@@ -54,6 +57,7 @@ export class Game {
     shared.uCaustic.value = makeCaustic(renderer);
     this.pipe = new Pipeline(renderer, coarse ? { samples: 2, steps: 14, beamScale: 0.4 } : {});
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.15, 2600);
+    this.builder = new Builder(renderer, this.camera);
     this.scene = new THREE.Scene();
     this.snow = makeSnow(coarse ? 2600 : 5200);
     this.shoals = new Shoals(coarse ? 360 : 620);
@@ -65,7 +69,8 @@ export class Game {
     this.chain = new Chain();
     this.surface = new Surface();
     this.wild = new Wild(this);
-    this.scene.add(makeBackdrop(this.pipe.unproject), this.surface.group, this.snow, this.sparks.mesh, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group, this.wild.group);
+    this.backdrop = makeBackdrop(this.pipe.unproject);
+    this.scene.add(this.backdrop, this.surface.group, this.snow, this.sparks.mesh, this.shoals.mesh, this.sub.group, this.whale.mesh, this.jellies.mesh, this.bus.mesh, this.chain.group, this.wild.group);
     this.input = new Input(canvas);
     this.pilot = new Pilot(this.sub, this.camera);
     this.hud = new Hud();
@@ -96,6 +101,8 @@ export class Game {
     this.input.key("Escape", () => this.onMenu?.());
     this.input.key("KeyM", () => this.onHush?.());
     this.input.key("KeyB", () => this.visit?.leave());
+    this.look = new Look(this);
+    this.input.key("KeyL", () => this.look.choose(this.look.wanted ? 0 : undefined));
     this.anchor(0, 0, 0);
     this.surface.write(NAME);
     this.spare = new THREE.Vector3();
@@ -104,8 +111,12 @@ export class Game {
     this.rooms = this.visit = null;
   }
 
-  /** Browsers need some seconds to build the big shaders. That starts as soon as the title stands, while somebody is still typing an address. */
+  /** For the simpler look: browsers need some seconds to build the big shaders. That starts as soon as the title stands, while somebody is still typing an address. */
   warm() {
+    const { builder, pipe, surface, sub, backdrop } = this;
+    // First what the title itself needs.
+    const passes = [pipe.beam, pipe.blur, pipe.down, pipe.up, pipe.final].map((material) => new THREE.Mesh(pipe.quad.geometry, material));
+    this.opened = Promise.all([new THREE.Scene().add(...passes), backdrop, surface.group, sub.group].map((one) => builder.build(one, this.scene)));
     const scene = new THREE.Scene();
     // Walls and streets bring their own normals under another name, the ground has the usual ones. A shader is made for one or the other.
     const walls = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
@@ -116,24 +127,43 @@ export class Game {
     scene.add(...makeLoose(nothing).map((one) => one.mesh), makeOcean(true), makeSpray(1), new Boats([{ x: 0, z: 0, turn: 0 }]).mesh);
     // It is kept: as long as one thing uses a shader, the browser does not throw it away.
     this.warmScene = scene;
-    this.renderer.compile(scene, this.camera);
+    builder.build(scene).catch((error) => console.warn(error));
+  }
+
+  /** Builds what the simpler look needs. If the other one can be shown already, it stays on the screen meanwhile. */
+  async simpler() {
+    const { look, builder, scene } = this;
+    look.dress();
+    if (!this.warmScene) this.warm();
+    const ready = Promise.all([this.opened, builder.build(scene), builder.build(this.warmScene)]);
+    if (look.built.has("title")) {
+      look.wanted = true;
+      look.dress();
+      look.wanted = false;
+    }
+    await ready;
   }
 
   /** Waits until every shader of this town is built, so neither the evening nor the first dive begins with a frozen picture. */
   async prepare() {
-    const { renderer, scene, camera, pipe, view } = this;
+    const { builder, scene, pipe, view, look } = this;
+    // Whoever knows the evening goes down at once. For everybody else the dive is built while they watch it, if this browser can do that.
+    const film = !this.calm && !this.delivered && builder.many;
+    await look.ready(film ? "evening" : "dive");
+    look.dressAll();
     const shadows = new THREE.Scene().add(new THREE.Mesh(pipe.quad.geometry, pipe.blur));
     for (const mesh of this.casters()) shadows.add(new THREE.Mesh(mesh.geometry, mesh.userData.shadow));
     view.young(true);
-    const evening = renderer.compileAsync(scene, camera);
+    const evening = builder.build(scene);
     view.young(false);
-    await Promise.all([evening, renderer.compileAsync(scene, camera), renderer.compileAsync(shadows, camera)]);
+    if (film && look.on) return evening;
+    await Promise.all([evening, builder.build(scene), builder.build(shadows)]);
   }
 
   /** Everything that throws a shadow in the light of the lamp. */
   casters() {
     const { view, signs, chain, whale, bus, things, wild } = this;
-    return [...view.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...wild.casters(), ...things.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
+    return [...view.casters, ...this.look.casters, ...signs.casters, ...chain.casters, whale.mesh, bus.mesh, ...wild.casters(), ...things.filter((one) => one.state === "waiting").map((one) => one.find.mesh)];
   }
 
   /** Puts the buoy, the village and the evening around a place. */
@@ -185,7 +215,7 @@ export class Game {
   }
   /** Builds the rooms of the house in the background, in small steps, so the picture on the screen never waits for them. */
   async furnish({ plan, fit, paper }, id) {
-    const { renderer, camera, pipe, town } = this;
+    const { renderer, builder, pipe, town } = this;
     const gone = () => id !== this.job;
     const rest = () => this.rest(id);
     await rest();
@@ -201,9 +231,12 @@ export class Game {
     await rest();
     if (gone()) return rooms.dispose();
     this.beams ??= roomBeams(pipe);
+    await this.look.ready("animals");
+    const beams = this.look.on ? pipe.cornered(this.beams) : this.beams;
     const stage = new THREE.Scene().add(rooms.group);
     const all = [];
     rooms.group.traverse((mesh) => mesh.isMesh && all.push(mesh));
+    this.look.fit(rooms.group);
     const shown = all.map((mesh) => mesh.visible);
     const dress = (what) => rooms.casters.forEach((mesh) => (mesh.material = mesh.userData[what]));
     for (const mesh of rooms.casters) mesh.userData.picture = mesh.material;
@@ -212,11 +245,11 @@ export class Game {
       for (const mesh of list) {
         if (gone()) return;
         const before = renderer.info.programs.length;
-        await renderer.compileAsync(mesh, camera, stage);
+        await builder.build(mesh, stage);
         if (renderer.info.programs.length > before) await rest();
       }
     };
-    await ready([...all, new THREE.Mesh(pipe.quad.geometry, this.beams)]);
+    await ready([...all, new THREE.Mesh(pipe.quad.geometry, beams)]);
     dress("shadow");
     await ready(rooms.casters);
     dress("picture");
@@ -247,7 +280,7 @@ export class Game {
       await rest();
     }
     all.forEach((mesh, i) => (mesh.visible = shown[i]));
-    if (!gone()) pipe.draw(this.beams, small);
+    if (!gone()) pipe.draw(beams, small);
     renderer.setRenderTarget(null);
     small.dispose();
     if (gone()) return rooms.dispose();
@@ -283,6 +316,7 @@ export class Game {
         for (const one of things) one.find.dispose();
       };
     }
+    this.look.clear();
     this.view = this.signs = this.solid = this.stalker = this.town = this.bottle = null;
     this.targets = [];
     this.bus.mesh.visible = false;
@@ -299,6 +333,7 @@ export class Game {
     this.solid = new Solid(town, ground);
     this.signs = new Signs(town, ground, this.renderer);
     this.scene.add(this.view.group, this.signs.group);
+    this.look.settle(this.view, world, town);
     const { gate } = town;
     this.gateFloor = gate.roof ? this.solid.topAt(gate.x, gate.z) : ground(gate.x, gate.z);
     this.chain.put(gate.x, gate.z, this.gateFloor, gate.nx, gate.nz);
@@ -306,6 +341,7 @@ export class Game {
     this.shoals.climate(place.lat);
     const make = (thing, x, z, nx, nz, more) => {
       const find = new Find(thing);
+      this.look.fit(find.mesh);
       find.put(x, Math.max(ground(x, z), gate.roof && more.door ? this.solid.topAt(x, z) : -9) + 0.02, z, Math.atan2(nx, nz));
       this.scene.add(find.mesh);
       return { find, first: find.home.clone(), turn: find.turn, thing, ...more };
@@ -420,7 +456,10 @@ export class Game {
   /** Forgets everything that came home from this town. */
   startOver() {
     forget(idOf(this.place));
-    for (const [at, before] of this.spent) this.cars.set(before, at);
+    for (const [at, before] of this.spent) {
+      this.cars.set(before, at);
+      this.look.own?.reef.again(before[0], before[2]);
+    }
     this.spent.clear();
     this.view.last.x = 1e9;
     this.begin();
@@ -498,6 +537,7 @@ export class Game {
     if (!this.town || this.mode !== "title") return;
     shared.uDay.value = this.dayTo = 1;
     this.film = new Film(this);
+    this.look.dressAll();
     this.mode = "film";
     this.modeTime = 0;
     this.retune();
@@ -693,7 +733,8 @@ export class Game {
       this.sound.horn(clamp(1.15 - Math.hypot(lure.x - p.x, lure.y - p.y, lure.z - p.z) / 95, 0.1, 1));
     }
     shared.uLure.value.set(lure.x, lure.z, lure.on ? 1 : 0, 0);
-    if (lure.t > 31) this.calmCar();
+    // It blinks until the Night Bus has bitten or given up.
+    if (lure.t > 31 && stalker.state !== "lured") this.calmCar();
   }
   toggleLamp() {
     if (this.visit ? this.visit.phase !== "swim" : this.mode !== "dive" || this.dead > 0) return;
@@ -1032,6 +1073,7 @@ export class Game {
       this.cars[lure.at + 1] += 0.22;
       this.cars[lure.at + 3] += 0.6;
       this.cars[lure.at + 5] *= 0.5;
+      this.look.own?.reef.again(lure.x, lure.z);
       this.view.last.x = 1e9;
       this.calmCar();
       this.after(1, () => this.once(`eaten${this.diveCount}`, () => this.say(TALK.eaten, { urgent: true })));
@@ -1387,10 +1429,12 @@ export class Game {
     const { under, visit } = this;
     this.lights();
     if (view) {
-      view.group.visible = signs.group.visible = true;
+      view.group.visible = signs.group.visible = !this.look.on || !!this.film || this.look.deep;
       view.update(camera, !under);
       signs.update(camera);
     }
+    this.look.update(camera);
+    this.look.shade(camera);
     const deep = SEA - camera.position.y;
     this.snow.visible = under;
     this.shoals.mesh.visible = under && !visit?.inwards;
@@ -1400,38 +1444,57 @@ export class Game {
     this.chain.group.visible = under && !!view;
     this.wild.group.visible = under && !this.film && !visit?.inwards;
     if (this.shoals.mesh.visible && view) this.shoals.update(dt, this.time, camera.position, (x, z) => view.groundAt(x, z), (x, z, y) => this.solid.blocked(x, z, y, 1));
-    pipe.exposure = under ? 1.25 : 1.0;
+    pipe.exposure = under ? 1.25 : this.look.on ? 1.2 : 1;
     pipe.shafts = (0.42 + 1.5 * Math.exp(-Math.max(0, deep) / 20)) * (visit?.outside ?? 1);
     pipe.fade = this.fade;
     const { film, surface } = this;
-    if (film) {
-      const { uniforms } = surface.tide.material;
-      uniforms.uMirrorOn.value = film.mirror;
-      film.spray.material.uniforms.uScale.value = h;
-      if (film.mirror > 0.01) {
-        surface.tide.visible = false;
-        uniforms.uMirror.value = pipe.reflect(this.scene, camera, Math.max(0.12, film.level));
+    if (film) film.spray.material.uniforms.uScale.value = h;
+    // The water mirrors what stands on it: the drowning street, and in the realistic look the rafts too.
+    const sea = film ? surface.tide : !under && this.look.on ? surface.ocean : null;
+    if (sea) {
+      const { uniforms } = sea.material;
+      const much = (uniforms.uMirrorOn.value = film && !(this.look.on && film.t > film.open) ? film.mirror : 1);
+      if (much > 0.01) {
+        const height = !film ? SEA : this.look.on ? film.plane : Math.max(0.12, film.level);
+        // The ground lies below the mirror, and wet streets look into it themselves.
+        const under1 = [sea, ...(film && view ? [view.streets, ...view.floor] : [])];
+        for (const mesh of under1) mesh.visible = false;
+        const whole = film && view && this.look.simple(true);
+        uniforms.uMirror.value = pipe.reflect(this.scene, camera, height);
+        if (whole) this.look.simple(false);
         uniforms.uMirrorMat.value.copy(pipe.mirrorMat);
-        surface.tide.visible = true;
+        if (uniforms.uMirrorY) uniforms.uMirrorY.value = height;
+        for (const mesh of under1) mesh.visible = true;
       }
     }
     pipe.render(this.scene, camera, under && view ? (visit ?? this).casters() : []);
   }
 
-  /** Looks for the sharpest picture that still moves smoothly on this computer. */
+  /** The sharpest picture that makes sense on this screen. */
+  get most() {
+    return Math.min(devicePixelRatio || 1, this.touch ? 1.6 : 1.5, Math.sqrt((this.touch ? 1.3e6 : 3.2e6) / Math.max(1, innerWidth * innerHeight)));
+  }
+  /** Looks for the best picture that still moves smoothly on this computer. */
   tune(ms) {
-    const most = Math.min(devicePixelRatio || 1, this.touch ? 1.6 : 1.5, Math.sqrt((this.touch ? 1.3e6 : 3.2e6) / Math.max(1, innerWidth * innerHeight)));
-    const least = most * 0.5;
+    const { look, builder } = this;
+    // While shaders are being built every picture takes longer. That says little about this computer, so it is looked at again afterwards.
+    const quiet = look.settled && !builder.open;
+    if (quiet !== this.quiet) this.retune();
+    this.quiet = quiet;
+    const { most, pace, tried } = this;
+    // Before the picture gets really blurred, the realistic look has a lighter version.
+    const least = most * (look.level > 1 ? 0.8 : 0.5);
     this.scale = this.scale ? Math.min(this.scale, most) : most;
-    const { pace, tried } = this;
-    // While nobody plays, browsers slow a page down on purpose.
-    if (document.hidden || !document.hasFocus()) {
+    // While nobody plays, browsers slow a page down on purpose. And while another look is being built, it says nothing.
+    if (document.hidden || !document.hasFocus() || look.turning) {
       pace.length = 0;
       return;
     }
-    if (pace.push(ms) < 48) return;
-    // The middle one of many, so a single hitch does not count.
-    const typical = pace.sort((a, b) => a - b)[24];
+    // Where every picture takes long, fewer of them have to do.
+    if (pace.push(ms) < 48 && (pace.length < 12 || pace.reduce((sum, one) => sum + one) < 1400)) return;
+    // The middle half of them, so a few hitches do not count.
+    const half = pace.sort((a, b) => a - b).slice(pace.length >> 2, -(pace.length >> 2));
+    const typical = half.reduce((sum, one) => sum + one) / half.length;
     pace.length = 0;
     if (typical > 23) {
       if (tried.stuck) return;
@@ -1442,12 +1505,22 @@ export class Game {
         tried.pause *= 2;
       }
       tried.up = 0;
+      const { from } = tried;
+      if (from && !from.helped) {
+        from.helped = typical < from.typical * 0.93;
+        if (!from.helped) {
+          // Fewer pixels do not help, so something else holds it up: back to the sharp picture. If it is really slow, fewer things in it may help.
+          this.scale = from.scale;
+          tried.from = null;
+          tried.stuck = !(quiet && typical > (look.level > 1 ? 36 : 50) && look.easier());
+          return;
+        }
+      }
       tried.from ??= { scale: this.scale, typical };
-      if (this.scale > least * 1.01) this.scale = Math.max(least, this.scale * 0.8);
-      else if (typical > tried.from.typical * 0.85) {
-        // Fewer pixels do not help, so something else holds it up: back to the sharp picture.
-        this.scale = tried.from.scale;
-        tried.stuck = true;
+      if (this.scale > least * 1.01) this.scale = Math.max(least, this.scale * (typical > 45 ? 0.64 : 0.8));
+      // The simpler look is for computers that cannot even draw 28 pictures a second otherwise.
+      else if (look.level > 1 ? quiet || (typical > 45 && look.took > 16) : quiet && typical > 36) {
+        if (look.easier() && !look.wanted) this.scale = most * 0.8;
       }
       return;
     }
@@ -1574,17 +1647,35 @@ export class Game {
   }
 
   run() {
+    const { look, builder } = this;
     let before = performance.now();
+    let drawn = 0;
+    // Where every picture has to wait for each new shader, the first one of the simpler look comes when all it needs is built.
+    let still = !builder.many;
+    const opening = async () => {
+      await look.ready("title");
+      if (look.wanted) return;
+      if (!this.warmScene) this.warm();
+      await this.opened;
+    };
+    if (still) opening().catch((error) => console.warn(error)).finally(() => (still = false));
     this.renderer.setAnimationLoop((now) => {
       const ms = now - before;
       before = now;
-      if (this.frozen) return;
+      if (this.frozen || still || builder.busy || (look.wanted && !look.there)) return;
+      this.canvas.classList.add("there");
+      if (this.paused) {
+        // Nothing moves, so a new picture now and then is enough, in case the window or the look has changed.
+        if (now - drawn < 400) return;
+        drawn = now;
+        return void this.draw(0);
+      }
       this.tune(ms);
       const dt = Math.min(0.05, ms / 1000);
-      if (!this.paused) this.step(dt);
-      this.draw(this.paused ? 0 : dt);
-      if (this.flash && !this.paused) this.develop();
-      if (!this.warmScene) this.warm();
+      this.step(dt);
+      this.draw(dt);
+      if (this.flash) this.develop();
+      if (!this.warmScene && !look.wanted) this.warm();
     });
   }
 }

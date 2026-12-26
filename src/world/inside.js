@@ -6,16 +6,13 @@ import { FrontDoor, Hose, LastAir, TinBox } from "./doorway.js";
 import { Lodgers } from "./lodgers.js";
 import { paintSheet } from "./pictures.js";
 
-const wallVertex = /* glsl */ `
+export const wallVertex = /* glsl */ `
 attribute vec4 aFace; attribute vec3 aTone, aInk;
 varying vec3 vPos, vNor, vTone, vInk; varying vec2 vUv; varying vec4 vFace;
 void main(){ vec4 w=modelMatrix*vec4(position,1.); vPos=w.xyz; vNor=normalize(mat3(modelMatrix)*normal); vUv=uv; vFace=aFace; vTone=aTone; vInk=aInk; gl_Position=projectionMatrix*viewMatrix*w; }`;
 
-const wallFragment = /* glsl */ `
-${waterGlsl}
-${roomGlsl}
-${skyGlsl}
-varying vec3 vPos, vNor, vTone, vInk; varying vec2 vUv; varying vec4 vFace;
+/** The papers on the walls: a colour, printed with what each room has. */
+export const paperGlsl = /* glsl */ `
 /** Rows of fans, like waves on an old print. Gives how far a point is from the foot of its fan. */
 float fans(vec2 p){
   float low=ceil((p.y-.5)*4.), d=.5;
@@ -30,6 +27,24 @@ float flowers(vec2 p){
   a=min(a,length(c-vec2(0.,-.24))-.035); a=min(a,length(mat2(.5,.86,-.86,.5)*(c-vec2(.10,-.31))*vec2(1.,2.6))-.08);
   a=min(a,length(c-vec2(.5,.5))-.045); return a;
 }
+void printed(inout vec3 c,inout float gloss,vec2 p,float pattern,vec3 ink,float aa){
+  if(pattern<1.5){ float d=flowers(p); c=mix(c,ink,smoothstep(aa*2.7,-aa*2.7,d)*.72); gloss=.10; }
+  else if(pattern<2.5){ float d=fans(p*vec2(3.1,3.1)); float r=abs(fract(d*8.2+.34)-.5)/8.2; c=mix(c*(.78+.5*d),ink,smoothstep(.013+aa*2.,.013-aa*2.,r)*.8); gloss=.14; }
+  else if(pattern<3.5){
+    vec2 q=p/.34; float row=floor(q.y); q.x+=.5*mod(row,2.); vec2 id=vec2(floor(q.x),row); q=fract(q)-.5; float h=hash2(id+7.);
+    float s=h<.72?star(q,.11+.05*h):min(length(q-vec2(-.07,0.))-.075,min(length(q-vec2(.05,.03))-.095,length(q-vec2(.16,-.01))-.065));
+    c=mix(c,h<.72?ink:vec3(.55,.66,.80),smoothstep(aa*3.,-aa*3.,s));
+    c=mix(c,vec3(.72,.66,.50),step(p.y,1.02)*step(1.0,p.y)); c=mix(c,vec3(.12,.23,.42),step(p.y,1.0)*(.3+.7*step(.5,fract(p.x*6.))));
+  }
+  else { vec2 q=p/.19; q=mat2(.7071,.7071,-.7071,.7071)*q; vec2 f=abs(fract(q)-.5); float d=min(f.x,f.y); c=mix(c,ink,smoothstep(.05+aa*5.,.05-aa*5.,d)*.55); vec2 r=fract(q+.5)-.5; float a=atan(r.x,r.y); c=mix(c,vec3(.58,.16,.09),smoothstep(aa*5.,-aa*5.,length(r)-.15*(.72+.28*cos(a*5.)))); c=mix(c,vec3(.88,.80,.55),smoothstep(aa*5.,-aa*5.,length(r)-.05)); }
+}`;
+
+const wallFragment = /* glsl */ `
+${waterGlsl}
+${roomGlsl}
+${skyGlsl}
+varying vec3 vPos, vNor, vTone, vInk; varying vec2 vUv; varying vec4 vFace;
+${paperGlsl}
 void main(){
   vec3 n=normalize(vNor), m=toHouse(n); vec2 p=vUv, size=vFace.zw; float kind=vFace.x, pattern=vFace.y;
   float lod=max(length(dFdx(p)),length(dFdy(p))), aa=lod*.7+.0006;
@@ -38,15 +53,7 @@ void main(){
   bool wall=abs(m.y)<.5; vec2 rim=min(p,size-p); float corner=1.;
   if(min(size.x,size.y)>.6) corner=mix(.52,1.,smoothstep(0.,.34,rim.x))*mix(.52,1.,smoothstep(0.,.34,rim.y));
   if(kind<.5){ // Wallpaper.
-    if(pattern<1.5){ float d=flowers(p); c=mix(c,vInk,smoothstep(aa*2.7,-aa*2.7,d)*.72); gloss=.10; }
-    else if(pattern<2.5){ float d=fans(p*vec2(3.1,3.1)); float r=abs(fract(d*8.2+.34)-.5)/8.2; c=mix(c*(.78+.5*d),vInk,smoothstep(.013+aa*2.,.013-aa*2.,r)*.8); gloss=.14; }
-    else if(pattern<3.5){
-      vec2 q=p/.34; float row=floor(q.y); q.x+=.5*mod(row,2.); vec2 id=vec2(floor(q.x),row); q=fract(q)-.5; float h=hash2(id+7.);
-      float s=h<.72?star(q,.11+.05*h):min(length(q-vec2(-.07,0.))-.075,min(length(q-vec2(.05,.03))-.095,length(q-vec2(.16,-.01))-.065));
-      c=mix(c,h<.72?vInk:vec3(.55,.66,.80),smoothstep(aa*3.,-aa*3.,s));
-      c=mix(c,vec3(.72,.66,.50),step(p.y,1.02)*step(1.0,p.y)); c=mix(c,vec3(.12,.23,.42),step(p.y,1.0)*(.3+.7*step(.5,fract(p.x*6.))));
-    }
-    else { vec2 q=p/.19; q=mat2(.7071,.7071,-.7071,.7071)*q; vec2 f=abs(fract(q)-.5); float d=min(f.x,f.y); c=mix(c,vInk,smoothstep(.05+aa*5.,.05-aa*5.,d)*.55); vec2 r=fract(q+.5)-.5; float a=atan(r.x,r.y); c=mix(c,vec3(.58,.16,.09),smoothstep(aa*5.,-aa*5.,length(r)-.15*(.72+.28*cos(a*5.)))); c=mix(c,vec3(.88,.80,.55),smoothstep(aa*5.,-aa*5.,length(r)-.05)); }
+    printed(c,gloss,p,pattern,vInk,aa);
     // It came off in places; behind it are the older papers, and the plaster.
     float off=w.r*.72+g.r*.28+smoothstep(1.4,0.,p.y)*.05; float torn=smoothstep(.655,.668,off), last=smoothstep(.70,.715,off+g.g*.03);
     c=mix(c,mix(c.bgr*.7+vec3(.16,.13,.08),vec3(.46,.42,.33)*(.8+.35*g.b),last),torn); gloss*=1.-torn; tilt+=vec2(dFdx(off),dFdy(off))*0.; wear=1.-torn;
@@ -94,7 +101,7 @@ void main(){
   gl_FragColor=vec4(submerge(color,vPos),1.);
 }`;
 
-const artVertex = /* glsl */ `
+export const artVertex = /* glsl */ `
 attribute float aGloss; varying vec3 vPos, vNor; varying vec2 vUv; varying float vGloss;
 void main(){ vec4 w=modelMatrix*vec4(position,1.); vPos=w.xyz; vNor=normalize(mat3(modelMatrix)*normal); vUv=uv; vGloss=aGloss; gl_Position=projectionMatrix*viewMatrix*w; }`;
 const artFragment = /* glsl */ `
@@ -170,8 +177,9 @@ export class Inside {
       picture: new THREE.ShaderMaterial({ uniforms, vertexShader: wallVertex, fragmentShader: wallFragment }),
       shadow: new THREE.ShaderMaterial({ uniforms, vertexShader: wallVertex, fragmentShader: flatShadow, side: THREE.DoubleSide }),
     };
+    walls.picture.userData.room = "wall";
     this.walls = add(geometryOf(shell, { uv: [shell.uv, 2], aFace: [shell.face, 4], aTone: [shell.tone, 3], aInk: [shell.ink, 3] }), walls);
-    const things = (one) => geometryOf(one, { aColor: [one.color, 3], aMat: [one.mat, 4], aSway: [one.sway, 1] });
+    const things = (one) => geometryOf(one, { aColor: [one.color, 3], aMat: [one.mat, 4], aSway: [one.sway, 1], aOwn: [one.own, 4] });
     this.hard = add(things(fit.hard), roomMaterial({ thin: false }));
     this.soft = add(things(fit.soft), roomMaterial());
 
@@ -179,6 +187,7 @@ export class Inside {
     sheet.colorSpace = THREE.SRGBColorSpace;
     sheet.anisotropy = 4;
     const flat = { picture: new THREE.ShaderMaterial({ uniforms: uniformsWith({ ...here, uSheet: { value: sheet } }), vertexShader: artVertex, fragmentShader: artFragment, side: THREE.DoubleSide }) };
+    flat.picture.userData.room = "art";
     this.art = add(geometryOf(fit.art, { uv: [fit.art.uv, 2], aGloss: [fit.art.gloss, 1] }), flat);
     this.sheet = sheet;
 
@@ -188,6 +197,10 @@ export class Inside {
     this.hose = new Hose();
     this.tin = new TinBox(plan);
     this.group.add(this.lodgers.group, this.door.group, this.air.group, this.hose.mesh, this.tin.group, this.tin.paper);
+    // The rooms come before the town, which lies behind their walls: so nobody paints a street that cannot be seen.
+    this.group.traverse((mesh) => mesh.isMesh && !mesh.material.transparent && (mesh.renderOrder = -21));
+    this.hard.renderOrder = -22;
+    this.walls.renderOrder = -20;
     this.casters.push(...this.lodgers.casters, this.door.mesh, this.hose.mesh, this.tin.body, this.tin.lid);
     // Nobody can swim through a door that stands open, either.
     const { door, side } = plan;
@@ -273,7 +286,7 @@ export class Inside {
     const { front, light, windows, size, side } = this.plan;
     shared.uHouse.value.set(front.x, front.z, front.tx, front.tz);
     here.uWay.value = this.way;
-    here.uOpen.value = this.open;
+    here.uAiry.value = this.open;
     here.uNetFrom.value.set(...light.from);
     here.uNetSize.value.set(...light.size);
     here.uNetCell.value = light.cell;

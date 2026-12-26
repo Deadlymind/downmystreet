@@ -8,9 +8,11 @@ export const HOLES = 8;
 
 /** What only the rooms need to know. */
 export const here = {
+  // 1 in the realistic look.
+  uOlive: { value: 0 },
   // The net of daylight: from where and how much, and how open each place is.
   uWay: { value: null },
-  uOpen: { value: null },
+  uAiry: { value: null },
   uNetFrom: { value: new THREE.Vector3() },
   uNetSize: { value: new THREE.Vector3(1, 1, 1) },
   uNetCell: { value: 0.25 },
@@ -30,6 +32,8 @@ export const here = {
   // The last air, in the small room: how high the water stands there, and whether you are in it.
   uLevel: { value: 0 },
   uAir: { value: 0 },
+  // Only the realistic look uses this: the near and the far end of what the lamp can see.
+  uLens: { value: new THREE.Vector2(0.06, 16) },
 };
 
 /** The night over the small room: how much of a place is painted with light paint, and how much that glows. */
@@ -42,11 +46,11 @@ vec2 painted(vec2 p,vec2 size,float aa){
   return vec2(max(on,full),max(glow,full+exp(-max(moon,0.)*7.)*.12));
 }`;
 
-/** Light in the rooms. The rest of the sea knows nothing about it. */
-export const roomGlsl = /* glsl */ `
+/** Where a place is in the house, and what comes in there from outside. */
+export const roomHead = /* glsl */ `
 precision highp sampler3D;
 #define HOLES ${HOLES}
-uniform sampler3D uWay, uOpen; uniform vec3 uNetFrom, uNetSize; uniform float uNetCell, uBright, uCharge;
+uniform sampler3D uWay, uAiry; uniform vec3 uNetFrom, uNetSize; uniform float uNetCell, uBright, uCharge;
 uniform vec4 uHole[HOLES], uWait[2], uLit; uniform vec3 uWaitColor; uniform float uWall, uLevel, uAir, uEvery;
 const vec3 DAYLIGHT=vec3(.055,.27,.32);
 /** From the measures of the town into those of the house: along the front wall, up, and inwards. */
@@ -55,23 +59,27 @@ vec3 placeInHouse(vec3 pos){ return toHouse(pos-vec3(uHouse.x,0.,uHouse.y)); }
 float roomOf(float x){ return step(uWall,x)-step(uWall,-x); }
 /** Whether light from a place outside comes through a window to a place in the rooms: past both sides of the wall and the bars. */
 float comesIn(vec3 q,vec3 from){
-  float k=1./(q.z-from.z), blur=.010+.022*max(q.z,0.), lit=0., room=roomOf(q.x); bool high=q.y>uLit.z;
+  float k=1./(q.z-from.z), blur=.010+.022*max(q.z,0.), got=0., room=roomOf(q.x); bool high=q.y>uLit.z;
   vec2 a=mix(from.xy,q.xy,min(1.,(.06-from.z)*k)), b=mix(from.xy,q.xy,min(1.,(.30-from.z)*k));
   for(int i=0;i<HOLES;i++){
     vec4 o=uHole[i]; if(o.w<.01) break; if(high!=(o.y>uLit.z)||roomOf(o.x)!=room) continue;
     vec2 e=o.zw-max(abs(a-o.xy),abs(b-o.xy)), bar=abs(a-o.xy-vec2(0.,o.w*.32));
-    lit+=smoothstep(-blur,blur,e.x)*smoothstep(-blur,blur,e.y)*(i==0?1.:smoothstep(.016-blur,.016+blur,bar.x)*smoothstep(.016-blur,.016+blur,bar.y));
+    got+=smoothstep(-blur,blur,e.x)*smoothstep(-blur,blur,e.y)*(i==0?1.:smoothstep(.016-blur,.016+blur,bar.x)*smoothstep(.016-blur,.016+blur,bar.y));
   }
-  return min(lit,1.);
+  return min(got,1.);
 }
 bool inLitRoom(vec3 q){ return uWait[0].w+uWait[1].w>.001&&(uEvery>.5||(q.x>uLit.x&&q.x<uLit.y&&q.y<uLit.z&&q.z<uLit.w)); }
 const vec3 FALL=vec3(.20,-.66,.72);
+`;
 
+/** Light in the rooms. The rest of the sea knows nothing about it. */
+export const roomGlsl = /* glsl */ `
+${roomHead}
 /** All the light that reaches a surface in the house, times its colour. */
 vec3 roomShine(vec3 albedo,vec3 n,vec3 pos,float gloss,float through,float corner){
   vec3 q=placeInHouse(pos), m=toHouse(n), view=normalize(uCam-pos);
   // Daylight from the windows, and what the walls hand on.
-  vec3 at=((q+m*.13-uNetFrom)/uNetCell+.5)/uNetSize; vec4 w=texture(uWay,at); float open=texture(uOpen,at).r;
+  vec3 at=((q+m*.13-uNetFrom)/uNetCell+.5)/uNetSize; vec4 w=texture(uWay,at); float open=texture(uAiry,at).r;
   vec3 way=w.xyz*2.-1.; float amount=w.w*w.w*1.6; open=(.30+.70*smoothstep(.10,.95,open))*corner;
   float face=max(dot(m,way),0.)*1.7+max(-dot(m,way),0.)*through+(1.-length(way))*(.40+.18*m.y)+.10;
   vec3 sum=albedo*(DAYLIGHT*amount*face*uDay*uBright*3.4+vec3(.0030,.0095,.0125)*(1.+.5*m.y)*uDay)*open;
@@ -112,7 +120,11 @@ const shaftGlsl = /* glsl */ `
       day+=comesIn(q,q-FALL*(1.+(q.z+4.)/FALL.z))*exp(-q.z*.42)*dust;
       if(inLitRoom(q)) for(int k=0;k<2;k++) if(uWait[k].w>.002){ vec3 to=uWait[k].xyz-q; lamp+=uWait[k].w*comesIn(q,uWait[k].xyz)*dust/(1.+dot(to,to)*.03); }
     }
+#ifdef CORNERS
+    sum+=(DAYLIGHT*day*uDay*uBright*.50+uWaitColor*lamp*.015)*len;
+#else
     sum+=(DAYLIGHT*day*uDay*uBright*.62+uWaitColor*lamp*.030)*len;
+#endif
   }
 }`;
 
@@ -120,10 +132,13 @@ const shaftGlsl = /* glsl */ `
 const MOVES = ["", "fish", "balloon", "umbrella", "crab", "octopus"];
 const SKINS = ["", "octopus", "brush", "hose"];
 
-const thingVertex = /* glsl */ `
+export const thingVertex = /* glsl */ `
 attribute vec3 aColor; attribute vec4 aMat; attribute float aSway;
 uniform float uTime, uMood, uDip; uniform vec3 uCam, uTint; uniform int uMove;
 varying vec3 vPos, vNor, vColor, vIn; varying vec4 vMat;
+#ifdef REAL
+attribute vec4 aOwn; varying vec4 vOwn; uniform int uSkin;
+#endif
 void move(inout vec3 p,inout vec3 n,float seed){
   if(uMove==1){ // A tail that beats.
     float k=.35-p.z, t=uTime*(9.+seed*5.)+seed*40.; p.x+=sin(t+p.z*6.)*.136*k*k; n.x+=cos(t+p.z*6.)*.25*k;
@@ -140,6 +155,9 @@ void main(){
 #ifdef USE_INSTANCING
   place=modelMatrix*instanceMatrix; seed=fract(float(gl_InstanceID)*.6180339+.137);
 #endif
+#ifdef REAL
+  vOwn=aOwn; vOwn.w=fract(aOwn.w+seed); if(uSkin==3) vOwn.x=aColor.b;
+#endif
 #ifdef USE_INSTANCING_COLOR
   vColor*=instanceColor;
 #endif
@@ -151,11 +169,8 @@ void main(){
   vPos=w.xyz; vNor=normalize(mat3(place)*n); gl_Position=projectionMatrix*viewMatrix*w;
 }`;
 
-const thingFragment = /* glsl */ `
-${waterGlsl}
-${roomGlsl}
-uniform vec3 uTint; uniform float uGlow, uDust, uMood; uniform int uSkin;
-varying vec3 vPos, vNor, vColor, vIn; varying vec4 vMat;
+/** The hose, and somebody in the bath. */
+export const skinGlsl = /* glsl */ `
 void skin(inout vec3 c,inout float gloss,vec4 g){
   if(uSkin==3){ // Rubber with a brass wire around it. The colour of a corner says how far along it is.
     float k=abs(fract(vColor.b*26.)-.5), wire=smoothstep(.30,.36,k); c=mix(vec3(.30,.055,.030),vec3(.62,.37,.10),wire)*(.75+.4*g.r)*mix(.6,1.,smoothstep(.0,.16,abs(k-.33))); gloss=mix(.35,.95,wire); return;
@@ -166,7 +181,14 @@ void skin(inout vec3 c,inout float gloss,vec4 g){
   vec3 warm=mix(vec3(.46,.046,.020),vec3(.80,.19,.055),smoothstep(.2,.8,noise4(vIn.xy*60.+vIn.z*50.).r*.6+k1.b*.4)); warm=mix(warm,vec3(.95,.60,.30),spot*.8)*(.70+.6*k2.a); warm=mix(warm,vec3(.88,.62,.46),step(.00005,vMat.y));
   float turn=smoothstep(.0,.35,uMood*1.4-noise4(vIn.xy*3.+vIn.z*2.).r*.4), own=uSkin==1?1.:step(.9,vColor.b);
   c=mix(c,mix(tile,warm,turn)*(.75+.4*g.r),own); gloss=mix(gloss,mix(.55,.65,turn),own);
-}
+}`;
+
+const thingFragment = /* glsl */ `
+${waterGlsl}
+${roomGlsl}
+uniform vec3 uTint; uniform float uGlow, uDust, uMood; uniform int uSkin;
+varying vec3 vPos, vNor, vColor, vIn; varying vec4 vMat;
+${skinGlsl}
 void main(){
   vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n;
   vec4 g=noise4(vIn.xz*9.+vIn.y*vec2(7.,4.)), w=noise4(vIn.xz*2.3+vIn.y*1.7);
@@ -185,6 +207,7 @@ export const flatShadow = "void main(){ gl_FragColor=vec4(1.); }";
 export function roomMaterial({ thin = true, dust = 1, move = "", skin = "" } = {}) {
   const uniforms = uniformsWith({ ...here, uTint: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: 1 }, uDust: { value: dust }, uMood: { value: 0 }, uDip: { value: 0 }, uMove: { value: MOVES.indexOf(move) }, uSkin: { value: SKINS.indexOf(skin) } });
   const picture = new THREE.ShaderMaterial({ uniforms, vertexShader: thingVertex, fragmentShader: thingFragment, side: thin ? THREE.DoubleSide : THREE.FrontSide });
+  picture.userData.room = "thing";
   const shadow = new THREE.ShaderMaterial({ uniforms, vertexShader: thingVertex, fragmentShader: flatShadow, side: THREE.DoubleSide });
   return { picture, shadow };
 }

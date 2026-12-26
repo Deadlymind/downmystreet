@@ -290,20 +290,20 @@ export class Stalker {
         this.think = 0;
         return "hunt";
       }
-      // Some cars stand where its jaws hardly fit. It gets them all the same.
+      // The car breaks when the teeth are at it. Some stand where its jaws hardly fit, and it gets them all the same.
       if (far < 11) this.beside += dt;
-      if (far < 4.4 || this.beside > 2.6) {
+      if (far < 2.3 || this.beside > 2.6) {
         this.state = "leave";
         this.interest = this.timer = 0;
         this.calm = 26 - this.keen * 6;
         this.wander(bait, 110, 280);
         return "crunch";
       }
-      if (this.timer > 32) this.state = "roam";
+      if (this.timer > (this.beside ? 36 : 31)) this.state = "roam";
       const open = far < 85 && this.solid.look(bait, this.target.copy(head).sub(bait).normalize(), far, 0.2) > far - 3;
       if (open) {
         this.target.copy(bait);
-        bus.swim(dt, time, this.target, Math.min(9.6, 3 + far * 0.5), 2);
+        bus.swim(dt, time, this.target, Math.min(9.6, 3 + far * 0.5), far < 8 ? 3.4 : 2);
         return "";
       }
       speed = 8.6;
